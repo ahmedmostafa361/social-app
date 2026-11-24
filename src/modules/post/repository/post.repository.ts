@@ -1,9 +1,47 @@
+import type { HydratedDocument, Types, UpdateQuery } from "mongoose";
 import { AbstractRepository } from "../../../lib/db/abstract.repository.js";
+import { skipFor } from "../../../lib/utils/pagination.js";
 import { Post, type IPost } from "../model/post.model.js";
+
+type Id = Types.ObjectId | string;
 
 class PostRepository extends AbstractRepository<IPost> {
     constructor() {
         super(Post);
+    }
+
+    async findActive(postId: Id): Promise<HydratedDocument<IPost> | null> {
+        return this.model.findOne({ _id: postId, isDeleted: false });
+    }
+
+    async listByUser(
+        userId: Id,
+        page: number,
+        limit: number
+    ): Promise<{ posts: HydratedDocument<IPost>[]; total: number }> {
+        const filter = { userId, isDeleted: false };
+        const [posts, total] = await Promise.all([
+            this.model.find(filter).sort({ createdAt: -1, _id: -1 }).skip(skipFor(page, limit)).limit(limit),
+            this.model.countDocuments(filter),
+        ]);
+        return { posts, total };
+    }
+
+    async updateOwned(postId: Id, userId: Id, update: UpdateQuery<IPost>): Promise<HydratedDocument<IPost> | null> {
+        return this.updateOne({ _id: postId, userId, isDeleted: false }, update);
+    }
+
+    async softDelete(postId: Id, userId: Id): Promise<HydratedDocument<IPost> | null> {
+        return this.model.findOneAndUpdate(
+            { _id: postId, userId, isDeleted: false },
+            { $set: { isDeleted: true, deletedAt: new Date(), attachments: [] } },
+            { returnDocument: "before" }
+        );
+    }
+
+    async incrementComments(postId: Id, delta: number): Promise<void> {
+        const filter = delta < 0 ? { _id: postId, commentsCount: { $gte: -delta } } : { _id: postId };
+        await this.model.updateOne(filter, { $inc: { commentsCount: delta } });
     }
 }
 

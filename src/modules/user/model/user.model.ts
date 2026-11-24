@@ -60,6 +60,14 @@ const userSchema = new Schema<IUser>(
             maxlength: 160,
             default: "",
         },
+        profilePicture: {
+            type: String,
+        },
+        fcmTokens: {
+            type: [String],
+            select: false,
+            default: undefined,
+        },
         isVerified: {
             type: Boolean,
             default: false,
@@ -91,6 +99,7 @@ const userSchema = new Schema<IUser>(
             transform(_doc, ret: Record<string, unknown>) {
                 delete ret["password"];
                 delete ret["googleId"];
+                delete ret["fcmTokens"];
                 delete ret["__v"];
                 return ret;
             },

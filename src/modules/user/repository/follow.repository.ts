@@ -57,10 +57,14 @@ class FollowRepository extends AbstractRepository<IFollow> {
             this.model.countDocuments(filter),
         ]);
 
-        const items = rows.flatMap((row) => {
-            const user = row[side];
-            return user ? [{ user: toPublicUser(user), since: row.acceptedAt ?? row.createdAt }] : [];
-        });
+        const items = await Promise.all(
+            rows.flatMap((row) => {
+                const user = row[side];
+                return user
+                    ? [toPublicUser(user).then((item) => ({ user: item, since: row.acceptedAt ?? row.createdAt }))]
+                    : [];
+            })
+        );
 
         return { items, total };
     }

@@ -17,6 +17,8 @@ export interface IUser {
     gender?: Gender;
     dob?: Date;
     bio: string;
+    profilePicture?: string;
+    fcmTokens?: string[];
     isVerified: boolean;
     isDeleted: boolean;
     settings: IUserSettings;
@@ -41,9 +43,13 @@ export interface PublicUser {
     _id: Types.ObjectId;
     userName: string;
     bio: string;
+    profilePicture: string | null;
     isPrivate: boolean;
     followersCount: number;
     followingCount: number;
 }
 
-export type UserJSON = Omit<IUser, "password" | "googleId"> & { _id: Types.ObjectId };
+export type UserJSON = Omit<IUser, "password" | "googleId" | "fcmTokens" | "profilePicture"> & {
+    _id: Types.ObjectId;
+    profilePicture: string | null;
+};

@@ -46,8 +46,36 @@ const envSchema = z
         MAILJET_FROM_EMAIL: optionalString,
 
         GOOGLE_CLIENT_ID: optionalString,
+
+        S3_REGION: z.string().trim().min(1, "S3_REGION is required"),
+        S3_BUCKET_NAME: z.string().trim().min(1, "S3_BUCKET_NAME is required"),
+        S3_ACCESS_KEY: z.string().trim().min(1, "S3_ACCESS_KEY is required"),
+        S3_SECRET_KEY: z.string().trim().min(1, "S3_SECRET_KEY is required"),
+        S3_ENDPOINT: optionalString,
+        S3_KEY_PREFIX: z
+            .string()
+            .trim()
+            .regex(/^[a-zA-Z0-9._-]+$/, "S3_KEY_PREFIX can only contain letters, numbers, dots, dashes and underscores")
+            .default("social-app"),
+        S3_UPLOAD_URL_EXPIRES_SECONDS: z.coerce.number().int().min(60).max(3600).default(300),
+        UPLOAD_WEBHOOK_SECRET: optionalString.refine(
+            (value) => !value || value.length >= 32,
+            "UPLOAD_WEBHOOK_SECRET must be at least 32 characters"
+        ),
+
+        FIREBASE_PROJECT_ID: optionalString,
+        FIREBASE_CLIENT_EMAIL: optionalString,
+        FIREBASE_PRIVATE_KEY: optionalString,
     })
     .superRefine((data, ctx) => {
+        const firebaseValues = [data.FIREBASE_PROJECT_ID, data.FIREBASE_CLIENT_EMAIL, data.FIREBASE_PRIVATE_KEY];
+        if (firebaseValues.some(Boolean) && !firebaseValues.every(Boolean)) {
+            ctx.addIssue({
+                code: "custom",
+                path: ["FIREBASE_PROJECT_ID"],
+                message: "Set FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL and FIREBASE_PRIVATE_KEY together, or leave all of them empty",
+            });
+        }
         if (data.EMAIL_PROVIDER === "nodemailer" && (!data.MAIL_USER || !data.MAIL_PASS)) {
             ctx.addIssue({
                 code: "custom",
@@ -122,4 +150,25 @@ export const env = {
     google: {
         clientId: parsed.GOOGLE_CLIENT_ID,
     },
+
+    s3: {
+        region: parsed.S3_REGION,
+        bucket: parsed.S3_BUCKET_NAME,
+        accessKeyId: parsed.S3_ACCESS_KEY,
+        secretAccessKey: parsed.S3_SECRET_KEY,
+        endpoint: parsed.S3_ENDPOINT,
+        keyPrefix: parsed.S3_KEY_PREFIX,
+        uploadUrlExpiresSeconds: parsed.S3_UPLOAD_URL_EXPIRES_SECONDS,
+    },
+
+    uploadWebhookSecret: parsed.UPLOAD_WEBHOOK_SECRET,
+
+    firebase:
+        parsed.FIREBASE_PROJECT_ID && parsed.FIREBASE_CLIENT_EMAIL && parsed.FIREBASE_PRIVATE_KEY
+            ? {
+                  projectId: parsed.FIREBASE_PROJECT_ID,
+                  clientEmail: parsed.FIREBASE_CLIENT_EMAIL,
+                  privateKey: parsed.FIREBASE_PRIVATE_KEY.replace(/^"|"$/g, "").replace(/\\n/g, "\n"),
+              }
+            : undefined,
 } as const;

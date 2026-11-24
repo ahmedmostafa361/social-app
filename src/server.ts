@@ -3,6 +3,7 @@ import { createApp } from "./app.js";
 import { env } from "./lib/config/env.js";
 import { cacheProvider } from "./lib/cache/cache.js";
 import { connectDB, disconnectDB } from "./lib/db/connection.js";
+import { logNotificationStatus } from "./lib/notification/notification.js";
 import { logger } from "./pkg/logger/logger.js";
 
 const server = http.createServer(createApp());
@@ -23,6 +24,7 @@ function shutdown(signal: string, exitCode = 0): void {
 
 async function start(): Promise<void> {
     await Promise.all([connectDB(), cacheProvider.connect()]);
+    logNotificationStatus();
     server.listen(env.port, () => {
         logger.info(`Server running on port ${env.port}`, { env: env.nodeEnv });
     });

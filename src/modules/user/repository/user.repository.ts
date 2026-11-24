@@ -1,10 +1,13 @@
 import type { HydratedDocument, Types } from "mongoose";
+import { fileUrl } from "../../../lib/cloud/init.js";
 import { AbstractRepository } from "../../../lib/db/abstract.repository.js";
 import { skipFor } from "../../../lib/utils/pagination.js";
-import type { IUser, PublicUser } from "../interface/user.interface.js";
+import type { IUser, PublicUser, UserJSON } from "../interface/user.interface.js";
 import { User } from "../model/user.model.js";
 
-export const PUBLIC_USER_FIELDS = "userName bio settings.isPrivate followersCount followingCount";
+export const PUBLIC_USER_FIELDS = "userName bio profilePicture settings.isPrivate followersCount followingCount";
+
+const MAX_PUSH_TOKENS = 10;
 
 type UserId = Types.ObjectId | string;
 
@@ -12,19 +15,28 @@ interface PublicUserRow {
     _id: Types.ObjectId;
     userName: string;
     bio?: string;
+    profilePicture?: string | null;
     settings?: { isPrivate?: boolean };
     followersCount?: number;
     followingCount?: number;
 }
 
-export const toPublicUser = (user: PublicUserRow): PublicUser => ({
+export const toPublicUser = async (user: PublicUserRow): Promise<PublicUser> => ({
     _id: user._id,
     userName: user.userName,
     bio: user.bio ?? "",
+    profilePicture: await fileUrl(user.profilePicture),
     isPrivate: user.settings?.isPrivate === true,
     followersCount: user.followersCount ?? 0,
     followingCount: user.followingCount ?? 0,
 });
+
+export const toPublicUsers = (users: PublicUserRow[]): Promise<PublicUser[]> => Promise.all(users.map(toPublicUser));
+
+export const toUserJSON = async (user: HydratedDocument<IUser>): Promise<UserJSON> => {
+    const json = user.toJSON() as unknown as UserJSON;
+    return { ...json, profilePicture: await fileUrl(user.profilePicture) };
+};
 
 class UserRepository extends AbstractRepository<IUser> {
     constructor() {
@@ -87,7 +99,7 @@ class UserRepository extends AbstractRepository<IUser> {
             this.model.countDocuments(filter),
         ]);
 
-        return { users: users.map(toPublicUser), total };
+        return { users: await toPublicUsers(users), total };
     }
 
     async findPopular(excludeIds: UserId[], limit: number): Promise<PublicUser[]> {
@@ -97,7 +109,7 @@ class UserRepository extends AbstractRepository<IUser> {
             .sort({ followersCount: -1, createdAt: -1 })
             .limit(limit)
             .lean<PublicUserRow[]>();
-        return users.map(toPublicUser);
+        return toPublicUsers(users);
     }
 
     async findPublicByIds(ids: Types.ObjectId[]): Promise<PublicUser[]> {
@@ -105,7 +117,36 @@ class UserRepository extends AbstractRepository<IUser> {
             .find({ _id: { $in: ids }, isDeleted: false, isVerified: true })
             .select(PUBLIC_USER_FIELDS)
             .lean<PublicUserRow[]>();
-        return users.map(toPublicUser);
+        return toPublicUsers(users);
+    }
+
+    async getPushTokens(id: UserId): Promise<string[]> {
+        const user = await this.model
+            .findOne({ _id: id, isDeleted: false })
+            .select("+fcmTokens")
+            .lean<{ fcmTokens?: string[] }>();
+        return user?.fcmTokens ?? [];
+    }
+
+    async addPushToken(id: UserId, token: string): Promise<void> {
+        await this.model.updateOne({ _id: id }, { $pull: { fcmTokens: token } });
+        await this.model.updateOne(
+            { _id: id },
+            { $push: { fcmTokens: { $each: [token], $slice: -MAX_PUSH_TOKENS } } }
+        );
+    }
+
+    async removePushTokens(id: UserId, tokens: string[]): Promise<void> {
+        if (tokens.length === 0) return;
+        await this.model.updateOne({ _id: id }, { $pull: { fcmTokens: { $in: tokens } } });
+    }
+
+    async setProfilePicture(id: UserId, key: string | null): Promise<HydratedDocument<IUser> | null> {
+        return this.model.findOneAndUpdate(
+            { _id: id, isDeleted: false },
+            key ? { $set: { profilePicture: key } } : { $unset: { profilePicture: 1 } },
+            { returnDocument: "before" }
+        );
     }
 }
 

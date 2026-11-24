@@ -23,6 +23,7 @@ export function createApp(): Express {
         })
     );
     app.use(express.json({ limit: "100kb" }));
+    app.use(express.urlencoded({ extended: false, limit: "100kb" }));
     app.use(cookieParser());
 
     app.get("/health", (_req, res) => {

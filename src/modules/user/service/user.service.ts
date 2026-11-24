@@ -17,7 +17,7 @@ import {
 } from "../errors.js";
 import type { IUser, IUserSettings, PublicUser, UserJSON } from "../interface/user.interface.js";
 import { followRepository } from "../repository/follow.repository.js";
-import { toPublicUser, userRepository } from "../repository/user.repository.js";
+import { toPublicUser, toUserJSON, userRepository } from "../repository/user.repository.js";
 import { followService, toRelationship, type UserWithRelationship } from "./follow.service.js";
 
 export interface ProfileView extends UserWithRelationship {
@@ -55,7 +55,7 @@ class UserService {
             following: user._id,
             status: FollowStatus.PENDING,
         });
-        return { ...user.toJSON(), pendingFollowRequests };
+        return { ...(await toUserJSON(user)), pendingFollowRequests };
     }
 
     private async buildProfile(viewerId: string | undefined, user: HydratedDocument<IUser>): Promise<ProfileView> {
@@ -69,7 +69,7 @@ class UserService {
         ]);
 
         return {
-            ...toPublicUser(user),
+            ...(await toPublicUser(user)),
             joinedAt: user.createdAt,
             relationship: isSelf ? RelationshipStatus.SELF : toRelationship(outgoing?.status),
             followsYou: incoming?.status === FollowStatus.ACCEPTED,
@@ -114,7 +114,7 @@ class UserService {
             }
         );
         if (!updated) throw userNotFound();
-        return updated.toJSON();
+        return toUserJSON(updated);
     }
 
     async getSettings(userId: string): Promise<IUserSettings> {
@@ -175,6 +175,15 @@ class UserService {
         }
 
         return { otherSessionsRevoked };
+    }
+
+    async registerDevice(userId: string, token: string): Promise<void> {
+        await this.getActiveUser(userId);
+        await userRepository.addPushToken(userId, token);
+    }
+
+    async removeDevice(userId: string, token: string): Promise<void> {
+        await userRepository.removePushTokens(userId, [token]);
     }
 
     async search(

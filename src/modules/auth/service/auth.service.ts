@@ -7,7 +7,7 @@ import type { RequestMeta } from "../../../lib/utils/request-meta.js";
 import { comparePassword, hashPassword } from "../../../pkg/utils/hash.js";
 import { maskEmail } from "../../../pkg/utils/string.js";
 import type { IUser, UserJSON } from "../../user/interface/user.interface.js";
-import { userRepository } from "../../user/repository/user.repository.js";
+import { toUserJSON, userRepository } from "../../user/repository/user.repository.js";
 import { userService } from "../../user/service/user.service.js";
 import { userNameTaken } from "../../user/errors.js";
 import type { LoginDto, RegisterDto, ResetPasswordDto, VerifyAccountDto } from "../dto/dto.js";
@@ -45,7 +45,7 @@ class AuthService {
     private async issueLogin(user: HydratedDocument<IUser>, meta: RequestMeta): Promise<LoginResult> {
         const updated = await userRepository.updateOne({ _id: user._id }, { $set: { lastLoginAt: new Date() } });
         const tokens = await tokenService.createSession(user._id, meta);
-        return { user: (updated ?? user).toJSON(), tokens };
+        return { user: await toUserJSON(updated ?? user), tokens };
     }
 
     async register(data: RegisterDto): Promise<{ user: UserJSON; emailSent: boolean }> {
@@ -65,7 +65,7 @@ class AuthService {
             emailSent = false;
         }
 
-        return { user: user.toJSON(), emailSent };
+        return { user: await toUserJSON(user), emailSent };
     }
 
     async verifyAccount({ email, code }: VerifyAccountDto): Promise<UserJSON> {
@@ -76,7 +76,7 @@ class AuthService {
         await otpService.verify(email, OtpPurpose.VERIFY_EMAIL, code);
 
         const updated = await userRepository.updateOne({ _id: user._id }, { $set: { isVerified: true } });
-        return (updated ?? user).toJSON();
+        return toUserJSON(updated ?? user);
     }
 
     async resendVerification(email: string): Promise<void> {
