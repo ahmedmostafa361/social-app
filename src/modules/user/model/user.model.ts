@@ -6,6 +6,7 @@ const settingsSchema = new Schema<IUserSettings>(
     {
         isPrivate: { type: Boolean, default: false },
         emailNotifications: { type: Boolean, default: true },
+        pushNotifications: { type: Boolean, default: true },
     },
     { _id: false }
 );
@@ -110,5 +111,6 @@ const userSchema = new Schema<IUser>(
 userSchema.index({ email: 1 }, { unique: true });
 userSchema.index({ userName: 1 }, { unique: true });
 userSchema.index({ isDeleted: 1, isVerified: 1, followersCount: -1 });
+userSchema.index({ fcmTokens: 1 });
 
 export const User = model<IUser>("User", userSchema);

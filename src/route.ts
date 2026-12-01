@@ -2,6 +2,7 @@ import { Router } from "express";
 import type { DependencyContainer } from "tsyringe";
 import { buildAuthRouter } from "./modules/auth/route.js";
 import { buildCommentRouter } from "./modules/comment/route.js";
+import { buildNotificationRouter } from "./modules/notification/route.js";
 import { buildPostRouter } from "./modules/post/route.js";
 import { buildUserRouter } from "./modules/user/route.js";
 
@@ -12,6 +13,7 @@ export function buildApiRouter(container: DependencyContainer): Router {
     router.use("/users", buildUserRouter(container));
     router.use("/posts", buildPostRouter(container));
     router.use("/comments", buildCommentRouter(container));
+    router.use("/notifications", buildNotificationRouter(container));
 
     return router;
 }

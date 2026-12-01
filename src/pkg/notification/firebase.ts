@@ -13,8 +13,25 @@ const MULTICAST_LIMIT = 500;
 const INVALID_TOKEN_CODES = new Set([
     "messaging/registration-token-not-registered",
     "messaging/invalid-registration-token",
-    "messaging/invalid-argument",
 ]);
+const AMBIGUOUS_CODE = "messaging/invalid-argument";
+
+export interface SendOutcome {
+    success: boolean;
+    error?: { code: string } | undefined;
+}
+
+export const collectInvalidTokens = (batch: string[], outcomes: SendOutcome[]): string[] => {
+    const othersSucceeded = outcomes.some((item) => item.success);
+    const invalid: string[] = [];
+    outcomes.forEach((item, index) => {
+        const token = batch[index];
+        const code = item.error?.code;
+        if (item.success || !token || !code) return;
+        if (INVALID_TOKEN_CODES.has(code) || (code === AMBIGUOUS_CODE && othersSucceeded)) invalid.push(token);
+    });
+    return invalid;
+};
 
 export class FirebaseProvider implements INotificationProvider {
     private readonly messaging: Messaging;
@@ -57,12 +74,7 @@ export class FirebaseProvider implements INotificationProvider {
 
             result.successCount += response.successCount;
             result.failureCount += response.failureCount;
-            response.responses.forEach((item, index) => {
-                const token = batch[index];
-                if (!item.success && token && item.error && INVALID_TOKEN_CODES.has(item.error.code)) {
-                    result.invalidTokens.push(token);
-                }
-            });
+            result.invalidTokens.push(...collectInvalidTokens(batch, response.responses));
         }
 
         return result;

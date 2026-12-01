@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AppError } from "../errors/app.error.js";
+import { decodeCursor } from "../utils/cursor.js";
 
 const issuePath = (path: readonly PropertyKey[]): string => path.map(String).join(".");
 
@@ -39,5 +40,25 @@ export const phoneNumberSchema = z
 
 export const paginationSchema = z.object({
     page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+
+export const fcmTokenSchema = z.string().trim().min(20, "Invalid device token").max(4096, "Invalid device token");
+
+export const cursorPaginationSchema = z.object({
+    cursor: z
+        .string()
+        .trim()
+        .min(1, "Invalid cursor")
+        .max(256, "Invalid cursor")
+        .transform((value, ctx) => {
+            const decoded = decodeCursor(value);
+            if (!decoded) {
+                ctx.addIssue({ code: "custom", message: "Invalid cursor" });
+                return z.NEVER;
+            }
+            return decoded;
+        })
+        .optional(),
     limit: z.coerce.number().int().min(1).max(50).default(20),
 });

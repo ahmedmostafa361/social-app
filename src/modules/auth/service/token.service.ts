@@ -10,6 +10,7 @@ import { generateRandomToken, generateToken } from "../../../pkg/utils/token.js"
 import type { UserRepository } from "../../user/repository/user.repository.js";
 import { invalidRefreshToken } from "../errors.js";
 import type { SessionRepository } from "../repository/session.repository.js";
+import type { SessionService } from "./session.service.js";
 
 export interface AuthTokens {
     accessToken: string;
@@ -25,7 +26,8 @@ const SESSION_ID_PATTERN = /^[0-9a-f]{24}$/i;
 export class TokenService {
     constructor(
         @inject(TOKENS.repositories.Session) private readonly sessions: SessionRepository,
-        @inject(TOKENS.repositories.User) private readonly users: UserRepository
+        @inject(TOKENS.repositories.User) private readonly users: UserRepository,
+        @inject(TOKENS.services.Session) private readonly sessionService: SessionService
     ) {}
 
     private get accessTtlSeconds(): number {
@@ -51,7 +53,10 @@ export class TokenService {
         };
     }
 
-    async createSession(userId: Types.ObjectId, meta: RequestMeta): Promise<AuthTokens> {
+    async createSession(
+        userId: Types.ObjectId,
+        meta: RequestMeta
+    ): Promise<{ sessionId: string; tokens: AuthTokens }> {
         const sessionId = new Types.ObjectId();
         const secret = generateRandomToken();
         const expiresAt = addTime(env.tokens.refreshExpiresDays, "days");
@@ -66,7 +71,7 @@ export class TokenService {
             lastUsedAt: new Date(),
         });
 
-        return this.buildTokens(userId, sessionId, secret, expiresAt);
+        return { sessionId: String(sessionId), tokens: this.buildTokens(userId, sessionId, secret, expiresAt) };
     }
 
     async rotate(refreshToken: string | undefined, meta: RequestMeta): Promise<AuthTokens> {
@@ -78,7 +83,7 @@ export class TokenService {
 
         const currentHash = sha256(secret);
         if (!safeEqual(currentHash, session.refreshTokenHash)) {
-            await this.sessions.deleteOne({ _id: session._id });
+            await this.sessionService.revoke(session.user, { sessionId: session._id });
             logger.warn("Refresh token reuse detected, session revoked", {
                 sessionId,
                 userId: String(session.user),
@@ -88,7 +93,7 @@ export class TokenService {
 
         const user = await this.users.findActiveById(session.user);
         if (!user) {
-            await this.sessions.deleteOne({ _id: session._id });
+            await this.sessionService.revoke(session.user, { sessionId: session._id });
             throw invalidRefreshToken();
         }
 

@@ -82,7 +82,13 @@ describe("comments: create", () => {
             message: {
                 title: "New comment",
                 body: `${me.userName} commented on your post: Great post!`,
-                data: { type: "comment", postId: String(post._id), commentId: res.body.data._id },
+                data: {
+                    notificationId: expect.any(String),
+                    type: "COMMENT",
+                    targetType: "COMMENT",
+                    targetId: res.body.data._id,
+                    postId: String(post._id),
+                },
             },
         });
     });

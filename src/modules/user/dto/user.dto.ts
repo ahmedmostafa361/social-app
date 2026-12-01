@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+    fcmTokenSchema,
     objectIdSchema,
     paginationSchema,
     passwordSchema,
@@ -31,6 +32,7 @@ export const updateSettingsSchema = z
     .object({
         isPrivate: z.boolean().optional(),
         emailNotifications: z.boolean().optional(),
+        pushNotifications: z.boolean().optional(),
     })
     .strict()
     .refine(atLeastOneField, "Send at least one setting to update");
@@ -88,7 +90,7 @@ export const uploadKeySchema = z
 
 export const deviceTokenSchema = z
     .object({
-        token: z.string().trim().min(20, "Invalid device token").max(4096, "Invalid device token"),
+        token: fcmTokenSchema,
     })
     .strict();
 

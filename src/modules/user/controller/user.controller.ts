@@ -18,6 +18,7 @@ import {
     userNameParamsSchema,
 } from "../dto/user.dto.js";
 import { RelationshipStatus } from "../enum/enum.js";
+import type { DeviceService } from "../service/device.service.js";
 import type { FollowService } from "../service/follow.service.js";
 import type { ProfilePictureService } from "../service/profile-picture.service.js";
 import type { UserService } from "../service/user.service.js";
@@ -27,7 +28,8 @@ export class UserController {
     constructor(
         @inject(TOKENS.services.User) private readonly users: UserService,
         @inject(TOKENS.services.Follow) private readonly follows: FollowService,
-        @inject(TOKENS.services.ProfilePicture) private readonly profilePictures: ProfilePictureService
+        @inject(TOKENS.services.ProfilePicture) private readonly profilePictures: ProfilePictureService,
+        @inject(TOKENS.services.Device) private readonly devices: DeviceService
     ) {}
 
     getMe = async (req: Request, res: Response): Promise<void> => {
@@ -97,13 +99,14 @@ export class UserController {
 
     registerDevice = async (req: Request, res: Response): Promise<void> => {
         const { token } = input(req, "body", deviceTokenSchema);
-        await this.users.registerDevice(currentUser(req).userId, token);
+        const { userId, sessionId } = currentUser(req);
+        await this.devices.attach(userId, sessionId, token);
         res.status(200).json({ message: "Device registered for notifications", success: true });
     };
 
     removeDevice = async (req: Request, res: Response): Promise<void> => {
         const { token } = input(req, "body", deviceTokenSchema);
-        await this.users.removeDevice(currentUser(req).userId, token);
+        await this.devices.detach(currentUser(req).userId, token);
         res.status(200).json({ message: "Device removed", success: true });
     };
 

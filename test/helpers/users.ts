@@ -29,6 +29,7 @@ export interface CreateUserOptions {
     isVerified?: boolean;
     isDeleted?: boolean;
     emailNotifications?: boolean;
+    pushNotifications?: boolean;
     followersCount?: number;
     followingCount?: number;
     provider?: Provider;
@@ -80,6 +81,7 @@ export async function createUser(options: CreateUserOptions = {}): Promise<TestU
         settings: {
             isPrivate: options.isPrivate ?? false,
             emailNotifications: options.emailNotifications ?? true,
+            pushNotifications: options.pushNotifications ?? true,
         },
     });
 
@@ -113,4 +115,8 @@ export async function seedFollow(
         await models.User.updateOne({ _id: follower.id }, { $inc: { followingCount: 1 } });
         await models.User.updateOne({ _id: following.id }, { $inc: { followersCount: 1 } });
     }
+}
+
+export async function seedBlock(blocker: TestUser, blocked: TestUser): Promise<void> {
+    await models.Block.create({ blockerId: blocker.id, blockedId: blocked.id });
 }

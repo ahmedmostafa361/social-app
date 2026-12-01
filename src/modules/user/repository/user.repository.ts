@@ -96,25 +96,56 @@ export class UserRepository extends AbstractRepository<IUser> {
             .lean<PublicUserRow[]>();
     }
 
-    async getPushTokens(id: UserId): Promise<string[]> {
-        const user = await this.model
-            .findOne({ _id: id, isDeleted: false })
-            .select("+fcmTokens")
-            .lean<{ fcmTokens?: string[] }>();
-        return user?.fcmTokens ?? [];
+    async findUserName(id: UserId): Promise<string | null> {
+        const user = await this.model.findOne({ _id: id }).select("userName").lean<{ userName: string }>();
+        return user?.userName ?? null;
     }
 
-    async addPushToken(id: UserId, token: string): Promise<void> {
-        await this.model.updateOne({ _id: id }, { $pull: { fcmTokens: token } });
+    async findPushTarget(id: UserId): Promise<{ pushNotifications: boolean; tokens: string[] } | null> {
+        const user = await this.model
+            .findOne({ _id: id, isDeleted: false })
+            .select("+fcmTokens settings.pushNotifications")
+            .lean<{ fcmTokens?: string[]; settings?: { pushNotifications?: boolean } }>();
+        if (!user) return null;
+        return { pushNotifications: user.settings?.pushNotifications !== false, tokens: user.fcmTokens ?? [] };
+    }
+
+    async pullTokenFromOthers(token: string, exceptUserId: UserId, session?: ClientSession): Promise<void> {
+        await this.model.updateMany({ fcmTokens: token, _id: { $ne: exceptUserId } }, { $pull: { fcmTokens: token } }, { session });
+    }
+
+    async attachPushToken(id: UserId, token: string, session?: ClientSession): Promise<void> {
         await this.model.updateOne(
             { _id: id },
-            { $push: { fcmTokens: { $each: [token], $slice: -MAX_PUSH_TOKENS } } }
+            [
+                {
+                    $set: {
+                        fcmTokens: {
+                            $slice: [
+                                {
+                                    $concatArrays: [
+                                        {
+                                            $filter: {
+                                                input: { $ifNull: ["$fcmTokens", []] },
+                                                cond: { $ne: ["$$this", { $literal: token }] },
+                                            },
+                                        },
+                                        [{ $literal: token }],
+                                    ],
+                                },
+                                -MAX_PUSH_TOKENS,
+                            ],
+                        },
+                    },
+                },
+            ],
+            { session, updatePipeline: true }
         );
     }
 
-    async removePushTokens(id: UserId, tokens: string[]): Promise<void> {
+    async removePushTokens(id: UserId, tokens: string[], session?: ClientSession): Promise<void> {
         if (tokens.length === 0) return;
-        await this.model.updateOne({ _id: id }, { $pull: { fcmTokens: { $in: tokens } } });
+        await this.model.updateOne({ _id: id }, { $pull: { fcmTokens: { $in: tokens } } }, { session });
     }
 
     async setProfilePicture(id: UserId, key: string | null): Promise<HydratedDocument<IUser> | null> {

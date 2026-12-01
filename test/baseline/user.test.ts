@@ -124,14 +124,14 @@ describe("users: settings", () => {
         const me = await createUser();
 
         const initial = await t.request.get("/api/users/me/settings").set(me.auth);
-        expect(initial.body.data).toEqual({ isPrivate: false, emailNotifications: true });
+        expect(initial.body.data).toEqual({ isPrivate: false, emailNotifications: true, pushNotifications: true });
 
         const res = await t.request.patch("/api/users/me/settings").set(me.auth).send({ isPrivate: true, emailNotifications: false });
 
         expect(res.status).toBe(200);
         expect(res.body.data).toMatchObject({ isPrivate: true, emailNotifications: false, acceptedFollowRequests: 0 });
         const stored = await User.findById(me.id).lean();
-        expect(stored?.settings).toEqual({ isPrivate: true, emailNotifications: false });
+        expect(stored?.settings).toEqual({ isPrivate: true, emailNotifications: false, pushNotifications: true });
     });
 
     it.each([

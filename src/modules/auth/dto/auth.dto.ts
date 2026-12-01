@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
     emailSchema,
+    fcmTokenSchema,
     objectIdSchema,
     otpCodeSchema,
     passwordSchema,
@@ -29,6 +30,7 @@ export const loginSchema = z
     .object({
         email: emailSchema,
         password: z.string().min(1, "Password is required").max(128),
+        fcmToken: fcmTokenSchema.optional(),
     })
     .strict();
 
@@ -57,6 +59,7 @@ export const resetPasswordSchema = z
 export const googleLoginSchema = z
     .object({
         idToken: z.string().trim().min(1, "idToken is required"),
+        fcmToken: fcmTokenSchema.optional(),
     })
     .strict();
 
@@ -71,6 +74,7 @@ export const sessionParamsSchema = z.object({
 });
 
 export type RegisterDto = z.output<typeof registerSchema>;
+export type GoogleLoginDto = z.output<typeof googleLoginSchema>;
 export type LoginDto = z.output<typeof loginSchema>;
 export type VerifyAccountDto = z.output<typeof verifyAccountSchema>;
 export type ResetPasswordDto = z.output<typeof resetPasswordSchema>;

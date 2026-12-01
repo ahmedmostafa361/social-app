@@ -212,6 +212,8 @@ describe("validation: route table", () => {
         "GET /api/users/me/settings",
         "PATCH /api/users/me/profile-picture",
         "DELETE /api/users/me/profile-picture",
+        "GET /api/notifications/unread-count",
+        "PATCH /api/notifications/read-all",
     ]);
 
     const routes = routeTable(buildTestContainer());

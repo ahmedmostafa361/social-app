@@ -3,6 +3,8 @@ import { inject, injectable } from "tsyringe";
 import { runInTransaction } from "../../../lib/db/transaction.js";
 import { TOKENS } from "../../../lib/di/tokens.js";
 import { buildPagination, type Pagination } from "../../../lib/utils/pagination.js";
+import { NotificationTargetType, NotificationType } from "../../notification/enum/enum.js";
+import type { NotificationService } from "../../notification/service/notification.service.js";
 import { FollowStatus, RelationshipStatus } from "../enum/enum.js";
 import {
     alreadyFollowing,
@@ -42,7 +44,8 @@ export class FollowService {
     constructor(
         @inject(TOKENS.repositories.Follow) private readonly follows: FollowRepository,
         @inject(TOKENS.repositories.User) private readonly users: UserRepository,
-        @inject(TOKENS.utils.UserMapper) private readonly mapper: UserMapper
+        @inject(TOKENS.utils.UserMapper) private readonly mapper: UserMapper,
+        @inject(TOKENS.services.Notification) private readonly notifications: NotificationService
     ) {}
 
     async getVisibleUser(userId: string): Promise<HydratedDocument<IUser>> {
@@ -119,11 +122,19 @@ export class FollowService {
             throw existing?.status === FollowStatus.PENDING ? alreadyRequested() : alreadyFollowing();
         }
 
+        this.notifications.notifyInBackground({
+            type: status === FollowStatus.ACCEPTED ? NotificationType.FOLLOW : NotificationType.FOLLOW_REQUEST,
+            recipientId: target._id,
+            senderId: userId,
+            targetType: NotificationTargetType.USER,
+            targetId: userId,
+        });
+
         return { relationship: toRelationship(status) };
     }
 
     async unfollow(userId: string, targetId: string): Promise<{ wasRequest: boolean }> {
-        return runInTransaction(async (session) => {
+        const result = await runInTransaction(async (session) => {
             const removed = await this.follows.deleteOne({ follower: userId, following: targetId }, session);
             if (!removed) throw notFollowing();
 
@@ -134,6 +145,17 @@ export class FollowService {
 
             return { wasRequest: removed.status === FollowStatus.PENDING };
         });
+
+        if (result.wasRequest) {
+            await this.notifications.remove({
+                recipientId: targetId,
+                senderId: userId,
+                type: NotificationType.FOLLOW_REQUEST,
+                targetId: userId,
+            });
+        }
+
+        return result;
     }
 
     async removeFollower(userId: string, followerId: string): Promise<void> {
@@ -161,6 +183,20 @@ export class FollowService {
             await this.users.incrementCounters(userId, { followersCount: 1 }, session);
             await this.users.incrementCounters(requesterId, { followingCount: 1 }, session);
         });
+
+        await this.notifications.remove({
+            recipientId: userId,
+            senderId: requesterId,
+            type: NotificationType.FOLLOW_REQUEST,
+            targetId: requesterId,
+        });
+        this.notifications.notifyInBackground({
+            type: NotificationType.FOLLOW_ACCEPTED,
+            recipientId: requesterId,
+            senderId: userId,
+            targetType: NotificationTargetType.USER,
+            targetId: userId,
+        });
     }
 
     async declineRequest(userId: string, requesterId: string): Promise<void> {
@@ -170,18 +206,45 @@ export class FollowService {
             status: FollowStatus.PENDING,
         });
         if (!removed) throw followRequestNotFound();
+
+        await this.notifications.remove({
+            recipientId: userId,
+            senderId: requesterId,
+            type: NotificationType.FOLLOW_REQUEST,
+            targetId: requesterId,
+        });
     }
 
     async acceptAllPending(userId: string): Promise<number> {
-        return runInTransaction(async (session) => {
+        const { followerIds, accepted } = await runInTransaction(async (session) => {
             const { followerIds, modifiedCount } = await this.follows.acceptAllPending(userId, session);
-            if (modifiedCount === 0) return 0;
+            if (modifiedCount === 0) return { followerIds: [], accepted: 0 };
 
             await this.users.incrementCounters(userId, { followersCount: modifiedCount }, session);
             await this.users.incrementFollowingForMany(followerIds, 1, session);
 
-            return modifiedCount;
+            return { followerIds, accepted: modifiedCount };
         });
+
+        if (accepted > 0) {
+            await this.notifications.remove({
+                recipientId: userId,
+                senderId: followerIds,
+                type: NotificationType.FOLLOW_REQUEST,
+                targetId: followerIds,
+            });
+            this.notifications.notifyInBackground(
+                followerIds.map((followerId) => ({
+                    type: NotificationType.FOLLOW_ACCEPTED,
+                    recipientId: followerId,
+                    senderId: userId,
+                    targetType: NotificationTargetType.USER,
+                    targetId: userId,
+                }))
+            );
+        }
+
+        return accepted;
     }
 
     async listFollowers(

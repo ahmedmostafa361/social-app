@@ -2,12 +2,14 @@ import mongoose, { type Types } from "mongoose";
 import { connectDB, disconnectDB } from "../../src/lib/db/connection.js";
 import { Otp } from "../../src/modules/auth/model/otp.model.js";
 import { Session } from "../../src/modules/auth/model/session.model.js";
+import { Block } from "../../src/modules/block/model/block.model.js";
 import { Comment } from "../../src/modules/comment/model/comment.model.js";
+import { Notification } from "../../src/modules/notification/model/notification.model.js";
 import { Post } from "../../src/modules/post/model/post.model.js";
 import { Follow } from "../../src/modules/user/model/follow.model.js";
 import { User } from "../../src/modules/user/model/user.model.js";
 
-export const models = { User, Session, Otp, Follow, Post, Comment };
+export const models = { User, Session, Otp, Follow, Post, Comment, Notification, Block };
 
 const assertDisposableDatabase = (): void => {
     const { name, host } = mongoose.connection;
@@ -51,6 +53,15 @@ export const db = {
     async counters(id: string): Promise<{ followersCount: number; followingCount: number }> {
         const user = await User.findById(id).select("followersCount followingCount").lean();
         return { followersCount: user?.followersCount ?? -1, followingCount: user?.followingCount ?? -1 };
+    },
+
+    async sessionToken(sessionId: string): Promise<string | undefined> {
+        const session = await Session.findById(sessionId).select("+fcmToken").lean();
+        return session?.fcmToken;
+    },
+
+    async unsetPushSetting(id: string): Promise<void> {
+        await User.collection.updateOne({ _id: new mongoose.Types.ObjectId(id) }, { $unset: { "settings.pushNotifications": "" } });
     },
 
     async sessionCount(userId: string): Promise<number> {

@@ -7,7 +7,8 @@ import type { AuthUser } from "../../../lib/middleware/auth.guard.js";
 import type { AttachmentView } from "../../../lib/media/media.js";
 import type { MediaService } from "../../../lib/media/media.service.js";
 import { buildPagination, type Pagination } from "../../../lib/utils/pagination.js";
-import type { PushService } from "../../notification/service/push.service.js";
+import { NotificationTargetType, NotificationType } from "../../notification/enum/enum.js";
+import type { NotificationService } from "../../notification/service/notification.service.js";
 import type { PostRepository } from "../../post/repository/post.repository.js";
 import type { PostService } from "../../post/service/post.service.js";
 import type { PublicUser } from "../../user/interface/user.interface.js";
@@ -39,13 +40,8 @@ export interface CommentView {
 }
 
 const IMAGE_ONLY = ["image"] as const;
-const PREVIEW_LENGTH = 80;
-
 const sameId = (left: Types.ObjectId | string, right: Types.ObjectId | string | undefined): boolean =>
     right !== undefined && String(left) === String(right);
-
-const preview = (content: string): string =>
-    content.length > PREVIEW_LENGTH ? `${content.slice(0, PREVIEW_LENGTH - 1)}…` : content;
 
 @injectable()
 export class CommentService {
@@ -54,7 +50,7 @@ export class CommentService {
         @inject(TOKENS.repositories.Post) private readonly posts: PostRepository,
         @inject(TOKENS.repositories.User) private readonly users: UserRepository,
         @inject(TOKENS.services.Post) private readonly postService: PostService,
-        @inject(TOKENS.services.Push) private readonly push: PushService,
+        @inject(TOKENS.services.Notification) private readonly notifications: NotificationService,
         @inject(TOKENS.utils.Media) private readonly media: MediaService,
         @inject(TOKENS.utils.UserMapper) private readonly mapper: UserMapper
     ) {}
@@ -128,13 +124,15 @@ export class CommentService {
             throw error;
         }
 
-        if (!isOwner) {
-            this.push.notifyUserInBackground(String(post.userId), {
-                title: "New comment",
-                body: `${actor.userName} commented on your post${comment.content ? `: ${preview(comment.content)}` : ""}`,
-                data: { type: "comment", postId: String(post._id), commentId: String(comment._id) },
-            });
-        }
+        this.notifications.notifyInBackground({
+            type: NotificationType.COMMENT,
+            recipientId: post.userId,
+            senderId: actor.userId,
+            targetType: NotificationTargetType.COMMENT,
+            targetId: comment._id,
+            postId: post._id,
+            preview: comment.content,
+        });
 
         return this.toView(comment, await this.authorOf(comment.userId), actor.userId, post.userId);
     }
@@ -227,5 +225,11 @@ export class CommentService {
             return removed;
         });
         this.media.deleteFilesInBackground([deleted.attachment?.key]);
+        await this.notifications.remove({
+            recipientId: post.userId,
+            senderId: comment.userId,
+            type: NotificationType.COMMENT,
+            targetId: comment._id,
+        });
     }
 }

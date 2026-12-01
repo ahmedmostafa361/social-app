@@ -71,8 +71,8 @@ export class AuthController {
     };
 
     loginWithGoogle = async (req: Request, res: Response): Promise<void> => {
-        const { idToken } = input(req, "body", googleLoginSchema);
-        const { isNewUser, ...result } = await this.auth.loginWithGoogle(idToken, requestMeta(req));
+        const data = input(req, "body", googleLoginSchema);
+        const { isNewUser, ...result } = await this.auth.loginWithGoogle(data, requestMeta(req));
         this.sendLogin(res, result, { isNewUser });
     };
 
@@ -103,7 +103,8 @@ export class AuthController {
     };
 
     logout = async (req: Request, res: Response): Promise<void> => {
-        await this.auth.logout(currentUser(req).sessionId);
+        const { userId, sessionId } = currentUser(req);
+        await this.auth.logout(userId, sessionId);
         clearAuthCookies(res);
         res.status(200).json({ message: "Logged out", success: true });
     };

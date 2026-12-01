@@ -13,6 +13,8 @@ export const TOKENS = {
         Otp: Symbol("repositories.Otp"),
         Post: Symbol("repositories.Post"),
         Comment: Symbol("repositories.Comment"),
+        Notification: Symbol("repositories.Notification"),
+        Block: Symbol("repositories.Block"),
     },
     services: {
         Auth: Symbol("services.Auth"),
@@ -25,12 +27,17 @@ export const TOKENS = {
         Post: Symbol("services.Post"),
         Comment: Symbol("services.Comment"),
         Push: Symbol("services.Push"),
+        Session: Symbol("services.Session"),
+        Device: Symbol("services.Device"),
+        Access: Symbol("services.Access"),
+        Notification: Symbol("services.Notification"),
     },
     controllers: {
         Auth: Symbol("controllers.Auth"),
         User: Symbol("controllers.User"),
         Post: Symbol("controllers.Post"),
         Comment: Symbol("controllers.Comment"),
+        Notification: Symbol("controllers.Notification"),
     },
     utils: {
         Background: Symbol("utils.Background"),

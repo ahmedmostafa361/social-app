@@ -1,6 +1,7 @@
 import type { DependencyContainer } from "tsyringe";
 import { buildAuthRouter } from "../../src/modules/auth/route.js";
 import { buildCommentRouter } from "../../src/modules/comment/route.js";
+import { buildNotificationRouter } from "../../src/modules/notification/route.js";
 import { buildPostRouter } from "../../src/modules/post/route.js";
 import { buildUserRouter } from "../../src/modules/user/route.js";
 import type { InputPart } from "../../src/lib/validation/validate.middleware.js";
@@ -43,6 +44,7 @@ export function routeTable(container: DependencyContainer): RouteInfo[] {
         ["/users", buildUserRouter(container) as never],
         ["/posts", buildPostRouter(container) as never],
         ["/comments", buildCommentRouter(container) as never],
+        ["/notifications", buildNotificationRouter(container) as never],
     ];
     const out: RouteInfo[] = [];
     for (const [base, router] of mounts) collect(router.stack, `/api${base}`, false, base, out);

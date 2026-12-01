@@ -21,10 +21,10 @@ MongoDB must be running. Uploads go to S3 (`S3_*` variables). Push notifications
 | POST | `/register` | Create account and email a 6-digit verification code |
 | POST | `/verify-account` | Verify email with `{ email, code }` |
 | POST | `/resend-verification` | Send a new verification code |
-| POST | `/login` | Returns access + refresh token (also set as httpOnly cookies) |
-| POST | `/google` | Google sign-in with `{ idToken }` |
+| POST | `/login` | `{ email, password, fcmToken? }`. Returns access + refresh token (also set as httpOnly cookies). `fcmToken` links this device to the new session for push notifications |
+| POST | `/google` | Google sign-in with `{ idToken, fcmToken? }` |
 | POST | `/refresh-token` | Rotate tokens (body `refreshToken` or cookie). Reusing an old refresh token revokes the session |
-| POST | `/logout` | Revoke current session |
+| POST | `/logout` | Revoke current session. Its device token stops receiving pushes |
 | POST | `/logout-all` | Revoke every session |
 | GET | `/sessions` | List active sessions |
 | DELETE | `/sessions/:sessionId` | Revoke one session |
@@ -36,7 +36,7 @@ MongoDB must be running. Uploads go to S3 (`S3_*` variables). Push notifications
 | Method | Path | Description |
 | --- | --- | --- |
 | GET / PATCH | `/me` | Get / update own profile |
-| GET / PATCH | `/me/settings` | Privacy (`isPrivate`) and `emailNotifications`. Switching to public auto-accepts pending requests |
+| GET / PATCH | `/me/settings` | `isPrivate`, `emailNotifications` and `pushNotifications` (turns push off, notifications are still stored). Switching to public auto-accepts pending requests |
 | PATCH | `/me/password` | Change password, revokes other sessions |
 | GET | `/me/followers`, `/me/following` | Own lists |
 | DELETE | `/me/followers/:userId` | Remove a follower |
@@ -54,7 +54,7 @@ MongoDB must be running. Uploads go to S3 (`S3_*` variables). Push notifications
 | POST | `/me/profile-picture/upload-url` | `{ contentType, size }` returns a presigned S3 `uploadUrl`. PUT the file there with the same `Content-Type` |
 | POST | `/me/profile-picture/confirm` | `{ key }` after the PUT. The file is checked (exists, real image, size) and set as the picture |
 | POST | `/profile-picture/webhook` | Called by the S3 Lambda trigger with header `x-webhook-secret`. Enabled only when `UPLOAD_WEBHOOK_SECRET` is set |
-| POST / DELETE | `/me/devices` | `{ token }` register / remove a Firebase (FCM) device token for push notifications |
+| POST / DELETE | `/me/devices` | `{ token }` register / remove a Firebase (FCM) device token for push notifications. A token belongs to one account and session: registering it again elsewhere takes it from the old one. Max 10 per user |
 
 Image and video URLs in responses are signed S3 links that stay valid for at least one hour.
 
@@ -70,11 +70,23 @@ Create and update accept JSON, or `multipart/form-data` with up to 4 files in th
 | PATCH | `/:postId` | Owner only. Same fields, plus new `attachments` and `removeAttachments` (attachment ids) |
 | DELETE | `/:postId` | Owner only. Also deletes its comments and files |
 
+## Notifications — `/api/notifications`
+
+Stored in-app for 90 days. Types produced today: `FOLLOW`, `FOLLOW_REQUEST`, `FOLLOW_ACCEPTED`, `COMMENT` (top-level comments, to the post owner) and `NEW_LOGIN`. Senders in a block relation are hidden. Never cached.
+
+| Method | Path | Description |
+| --- | --- | --- |
+| GET | `/?cursor=&limit=` | Newest first, limit 1..50 (default 20). `data`: `[{ _id, type, isRead, createdAt, sender: PublicUser \| null, target: { type, id, postId? } }]`, `pagination`: `{ nextCursor, hasNextPage }`. A malformed cursor is a 400 |
+| GET | `/unread-count` | `{ count }` |
+| PATCH | `/read-all` | `{ updated }` |
+| PATCH | `/:notificationId/read` | `{ _id, isRead: true }`. 404 `NOTIFICATION_NOT_FOUND` if missing or not yours |
+| DELETE | `/:notificationId` | 404 `NOTIFICATION_NOT_FOUND` if missing or not yours |
+
 ## Comments
 
 | Method | Path | Description |
 | --- | --- | --- |
-| POST | `/api/posts/:postId/comments` | `content`, optional image in multipart field `attachment`. The post owner gets a push notification |
+| POST | `/api/posts/:postId/comments` | `content`, optional image in multipart field `attachment`. The post owner gets a notification (stored, and pushed) |
 | GET | `/api/posts/:postId/comments?page=&limit=&sort=newest\|oldest` | Comments of a post |
 | GET | `/api/comments/:commentId` | One comment |
 | PATCH | `/api/comments/:commentId` | Comment owner only. `content`, new `attachment`, or `removeAttachment=true` |

@@ -6,7 +6,7 @@ import { buildPagination, type Pagination } from "../../../lib/utils/pagination.
 import { randomUserNameFrom } from "../../../lib/utils/username.js";
 import { comparePassword, hashPassword } from "../../../pkg/utils/hash.js";
 import { escapeRegex } from "../../../pkg/utils/string.js";
-import type { SessionRepository } from "../../auth/repository/session.repository.js";
+import type { SessionService } from "../../auth/service/session.service.js";
 import { getPasswordChangedEmail } from "../../auth/templates/auth.emails.js";
 import type { ChangePasswordDto, UpdateProfileDto, UpdateSettingsDto } from "../dto/user.dto.js";
 import { FollowStatus, RelationshipStatus } from "../enum/enum.js";
@@ -42,7 +42,7 @@ export class UserService {
     constructor(
         @inject(TOKENS.repositories.User) private readonly users: UserRepository,
         @inject(TOKENS.repositories.Follow) private readonly follows: FollowRepository,
-        @inject(TOKENS.repositories.Session) private readonly sessions: SessionRepository,
+        @inject(TOKENS.services.Session) private readonly sessions: SessionService,
         @inject(TOKENS.services.Follow) private readonly followService: FollowService,
         @inject(TOKENS.utils.Email) private readonly email: EmailService,
         @inject(TOKENS.utils.UserMapper) private readonly mapper: UserMapper
@@ -132,7 +132,11 @@ export class UserService {
 
     async getSettings(userId: string): Promise<IUserSettings> {
         const user = await this.getActiveUser(userId);
-        return { isPrivate: user.settings.isPrivate, emailNotifications: user.settings.emailNotifications };
+        return {
+            isPrivate: user.settings.isPrivate,
+            emailNotifications: user.settings.emailNotifications,
+            pushNotifications: user.settings.pushNotifications !== false,
+        };
     }
 
     async updateSettings(
@@ -157,6 +161,7 @@ export class UserService {
         return {
             isPrivate: updated.settings.isPrivate,
             emailNotifications: updated.settings.emailNotifications,
+            pushNotifications: updated.settings.pushNotifications !== false,
             acceptedFollowRequests,
         };
     }
@@ -180,7 +185,7 @@ export class UserService {
             { $set: { password: await hashPassword(newPassword), passwordChangedAt: new Date() } }
         );
 
-        const otherSessionsRevoked = await this.sessions.deleteUserSessions(user._id, sessionId);
+        const otherSessionsRevoked = await this.sessions.revoke(user._id, { exceptSessionId: sessionId });
 
         if (user.settings.emailNotifications) {
             const { subject, html } = getPasswordChangedEmail(user.userName);
@@ -188,15 +193,6 @@ export class UserService {
         }
 
         return { otherSessionsRevoked };
-    }
-
-    async registerDevice(userId: string, token: string): Promise<void> {
-        await this.getActiveUser(userId);
-        await this.users.addPushToken(userId, token);
-    }
-
-    async removeDevice(userId: string, token: string): Promise<void> {
-        await this.users.removePushTokens(userId, [token]);
     }
 
     async search(

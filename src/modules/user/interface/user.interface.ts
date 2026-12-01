@@ -5,6 +5,7 @@ import type { FollowStatus } from "../enum/enum.js";
 export interface IUserSettings {
     isPrivate: boolean;
     emailNotifications: boolean;
+    pushNotifications: boolean;
 }
 
 export interface IUser {

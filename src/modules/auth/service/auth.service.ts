@@ -15,7 +15,11 @@ import type { UserMapper } from "../../user/mapper/user.mapper.js";
 import type { UserRepository } from "../../user/repository/user.repository.js";
 import type { UserService } from "../../user/service/user.service.js";
 import { userNameTaken } from "../../user/errors.js";
-import type { LoginDto, RegisterDto, ResetPasswordDto, VerifyAccountDto } from "../dto/auth.dto.js";
+import type { DeviceService } from "../../user/service/device.service.js";
+import { NotificationTargetType, NotificationType } from "../../notification/enum/enum.js";
+import type { NotificationService } from "../../notification/service/notification.service.js";
+import { logger } from "../../../pkg/logger/logger.js";
+import type { GoogleLoginDto, LoginDto, RegisterDto, ResetPasswordDto, VerifyAccountDto } from "../dto/auth.dto.js";
 import { OtpPurpose, Provider } from "../enum/enum.js";
 import {
     accountDisabled,
@@ -33,6 +37,7 @@ import type { SessionRepository, SessionView } from "../repository/session.repos
 import { getPasswordChangedEmail } from "../templates/auth.emails.js";
 import type { LoginLockService } from "./login-lock.service.js";
 import type { OtpService } from "./otp.service.js";
+import type { SessionService } from "./session.service.js";
 import type { AuthTokens, TokenService } from "./token.service.js";
 
 export interface LoginResult {
@@ -51,6 +56,9 @@ export class AuthService {
         @inject(TOKENS.services.Token) private readonly tokens: TokenService,
         @inject(TOKENS.services.Otp) private readonly otps: OtpService,
         @inject(TOKENS.services.LoginLock) private readonly loginLock: LoginLockService,
+        @inject(TOKENS.services.Session) private readonly sessionService: SessionService,
+        @inject(TOKENS.services.Device) private readonly devices: DeviceService,
+        @inject(TOKENS.services.Notification) private readonly notifications: NotificationService,
         @inject(TOKENS.utils.Email) private readonly email: EmailService,
         @inject(TOKENS.utils.Background) private readonly background: BackgroundRunner,
         @inject(TOKENS.utils.UserMapper) private readonly mapper: UserMapper,
@@ -74,9 +82,34 @@ export class AuthService {
         await comparePassword(password, await this.dummyHash);
     }
 
-    private async issueLogin(user: HydratedDocument<IUser>, meta: RequestMeta): Promise<LoginResult> {
+    private async issueLogin(
+        user: HydratedDocument<IUser>,
+        meta: RequestMeta,
+        fcmToken: string | undefined
+    ): Promise<LoginResult> {
         const updated = await this.users.updateOne({ _id: user._id }, { $set: { lastLoginAt: new Date() } });
-        const tokens = await this.tokens.createSession(user._id, meta);
+        const { sessionId, tokens } = await this.tokens.createSession(user._id, meta);
+
+        if (fcmToken) {
+            try {
+                await this.devices.attach(String(user._id), sessionId, fcmToken);
+            } catch (error) {
+                logger.warn("Could not attach the device token at login", {
+                    userId: String(user._id),
+                    error: error instanceof Error ? error.message : String(error),
+                });
+            }
+        }
+
+        this.notifications.notifyInBackground({
+            type: NotificationType.NEW_LOGIN,
+            recipientId: user._id,
+            senderId: null,
+            targetType: NotificationTargetType.SESSION,
+            targetId: sessionId,
+            excludeTokens: fcmToken ? [fcmToken] : [],
+        });
+
         return { user: await this.mapper.toUserJSON(updated ?? user), tokens };
     }
 
@@ -145,7 +178,7 @@ export class AuthService {
         );
 
         await Promise.all([
-            this.sessions.deleteUserSessions(user._id),
+            this.sessionService.revoke(user._id),
             this.loginLock.clear(String(user._id)),
         ]);
 
@@ -155,7 +188,7 @@ export class AuthService {
         }
     }
 
-    async login({ email, password }: LoginDto, meta: RequestMeta): Promise<LoginResult> {
+    async login({ email, password, fcmToken }: LoginDto, meta: RequestMeta): Promise<LoginResult> {
         const user = await this.users.findByEmail(email, true);
         if (!user) {
             await this.burnPasswordCheck(password);
@@ -179,10 +212,10 @@ export class AuthService {
         if (user.isDeleted) throw accountDisabled();
         if (!user.isVerified) throw userNotVerified();
 
-        return this.issueLogin(user, meta);
+        return this.issueLogin(user, meta, fcmToken);
     }
 
-    async loginWithGoogle(idToken: string, meta: RequestMeta): Promise<LoginResult & { isNewUser: boolean }> {
+    async loginWithGoogle({ idToken, fcmToken }: GoogleLoginDto, meta: RequestMeta): Promise<LoginResult & { isNewUser: boolean }> {
         const payload = await this.verifyGoogleToken(idToken);
         if (!payload.email || payload.email_verified !== true) throw googleEmailNotVerified();
 
@@ -201,10 +234,10 @@ export class AuthService {
                     },
                     { session, runValidators: false }
                 );
-                await this.sessions.deleteUserSessions(existing._id, undefined, session);
+                await this.sessionService.revoke(existing._id, {}, session);
                 return updated;
             });
-            return { ...(await this.issueLogin(linked ?? existing, meta)), isNewUser: false };
+            return { ...(await this.issueLogin(linked ?? existing, meta, fcmToken)), isNewUser: false };
         }
 
         if (existing) {
@@ -213,7 +246,7 @@ export class AuthService {
                     { _id: existing._id },
                     { $set: { isVerified: true, googleId: payload.sub } }
                 )) ?? existing;
-            return { ...(await this.issueLogin(linked, meta)), isNewUser: false };
+            return { ...(await this.issueLogin(linked, meta, fcmToken)), isNewUser: false };
         }
 
         const fallback = email.split("@")[0] ?? "user";
@@ -225,19 +258,19 @@ export class AuthService {
             isVerified: true,
         });
 
-        return { ...(await this.issueLogin(created, meta)), isNewUser: true };
+        return { ...(await this.issueLogin(created, meta, fcmToken)), isNewUser: true };
     }
 
     async refresh(refreshToken: string | undefined, meta: RequestMeta): Promise<AuthTokens> {
         return this.tokens.rotate(refreshToken, meta);
     }
 
-    async logout(sessionId: string): Promise<void> {
-        await this.sessions.deleteOne({ _id: sessionId });
+    async logout(userId: string, sessionId: string): Promise<void> {
+        await this.sessionService.revoke(userId, { sessionId });
     }
 
     async logoutAll(userId: string): Promise<{ revokedSessions: number }> {
-        return { revokedSessions: await this.sessions.deleteUserSessions(userId) };
+        return { revokedSessions: await this.sessionService.revoke(userId) };
     }
 
     async listSessions(userId: string, currentSessionId: string): Promise<(SessionView & { isCurrent: boolean })[]> {
@@ -246,8 +279,8 @@ export class AuthService {
     }
 
     async revokeSession(userId: string, sessionId: string): Promise<void> {
-        const deleted = await this.sessions.deleteOne({ _id: sessionId, user: userId });
-        if (!deleted) throw sessionNotFound();
+        const revoked = await this.sessionService.revoke(userId, { sessionId });
+        if (revoked === 0) throw sessionNotFound();
     }
 
     otpInfo(email: string) {

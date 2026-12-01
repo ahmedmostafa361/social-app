@@ -2,13 +2,18 @@ import { container, instanceCachingFactory, type DependencyContainer } from "tsy
 import { AuthController } from "../../modules/auth/controller/auth.controller.js";
 import { OtpRepository } from "../../modules/auth/repository/otp.repository.js";
 import { SessionRepository } from "../../modules/auth/repository/session.repository.js";
+import { SessionService } from "../../modules/auth/service/session.service.js";
 import { AuthService } from "../../modules/auth/service/auth.service.js";
 import { LoginLockService } from "../../modules/auth/service/login-lock.service.js";
 import { OtpService } from "../../modules/auth/service/otp.service.js";
 import { TokenService } from "../../modules/auth/service/token.service.js";
+import { BlockRepository } from "../../modules/block/repository/block.repository.js";
 import { CommentController } from "../../modules/comment/controller/comment.controller.js";
 import { CommentRepository } from "../../modules/comment/repository/comment.repository.js";
 import { CommentService } from "../../modules/comment/service/comment.service.js";
+import { NotificationController } from "../../modules/notification/controller/notification.controller.js";
+import { NotificationRepository } from "../../modules/notification/repository/notification.repository.js";
+import { NotificationService } from "../../modules/notification/service/notification.service.js";
 import { PushService } from "../../modules/notification/service/push.service.js";
 import { PostController } from "../../modules/post/controller/post.controller.js";
 import { PostRepository } from "../../modules/post/repository/post.repository.js";
@@ -17,6 +22,8 @@ import { UserController } from "../../modules/user/controller/user.controller.js
 import { UserMapper } from "../../modules/user/mapper/user.mapper.js";
 import { FollowRepository } from "../../modules/user/repository/follow.repository.js";
 import { UserRepository } from "../../modules/user/repository/user.repository.js";
+import { AccessService } from "../../modules/user/service/access.service.js";
+import { DeviceService } from "../../modules/user/service/device.service.js";
 import { FollowService } from "../../modules/user/service/follow.service.js";
 import { ProfilePictureService } from "../../modules/user/service/profile-picture.service.js";
 import { UserService } from "../../modules/user/service/user.service.js";
@@ -115,6 +122,8 @@ export function registerDependencies(c: DependencyContainer = container): Depend
     c.registerSingleton(TOKENS.repositories.Otp, OtpRepository);
     c.registerSingleton(TOKENS.repositories.Post, PostRepository);
     c.registerSingleton(TOKENS.repositories.Comment, CommentRepository);
+    c.registerSingleton(TOKENS.repositories.Notification, NotificationRepository);
+    c.registerSingleton(TOKENS.repositories.Block, BlockRepository);
 
     c.registerSingleton(TOKENS.utils.Background, BackgroundRunner);
     c.registerSingleton(TOKENS.utils.Email, EmailService);
@@ -133,11 +142,16 @@ export function registerDependencies(c: DependencyContainer = container): Depend
     c.registerSingleton(TOKENS.services.Post, PostService);
     c.registerSingleton(TOKENS.services.Comment, CommentService);
     c.registerSingleton(TOKENS.services.Push, PushService);
+    c.registerSingleton(TOKENS.services.Session, SessionService);
+    c.registerSingleton(TOKENS.services.Device, DeviceService);
+    c.registerSingleton(TOKENS.services.Access, AccessService);
+    c.registerSingleton(TOKENS.services.Notification, NotificationService);
 
     c.registerSingleton(TOKENS.controllers.Auth, AuthController);
     c.registerSingleton(TOKENS.controllers.User, UserController);
     c.registerSingleton(TOKENS.controllers.Post, PostController);
     c.registerSingleton(TOKENS.controllers.Comment, CommentController);
+    c.registerSingleton(TOKENS.controllers.Notification, NotificationController);
 
     return c;
 }
