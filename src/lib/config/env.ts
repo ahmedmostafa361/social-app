@@ -30,6 +30,11 @@ const envSchema = z
         REDIS_HOST: z.string().trim().default("127.0.0.1"),
         REDIS_PORT: z.coerce.number().int().positive().default(6379),
         REDIS_PASSWORD: optionalString,
+        REDIS_KEY_PREFIX: z
+            .string()
+            .trim()
+            .regex(/^[A-Za-z0-9:_-]+:$/, "REDIS_KEY_PREFIX can only contain letters, numbers, colons, dashes and underscores, and must end with a colon")
+            .default("social:"),
         UPSTASH_REDIS_REST_URL: optionalString,
         UPSTASH_REDIS_REST_TOKEN: optionalString,
 
@@ -130,6 +135,7 @@ export const env = {
         host: parsed.REDIS_HOST,
         port: parsed.REDIS_PORT,
         password: parsed.REDIS_PASSWORD,
+        keyPrefix: parsed.REDIS_KEY_PREFIX,
         upstashUrl: parsed.UPSTASH_REDIS_REST_URL,
         upstashToken: parsed.UPSTASH_REDIS_REST_TOKEN,
     },

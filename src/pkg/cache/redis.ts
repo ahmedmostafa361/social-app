@@ -1,6 +1,7 @@
 import { Redis, type RedisOptions } from "ioredis";
 import { logger } from "../logger/logger.js";
 import type { ICacheProvider } from "./cache.interface.js";
+import { assertTestPrefix, DELETE_BY_PREFIX_BATCH, toScanPattern } from "./prefix-guard.js";
 
 export interface IRedisConfig {
     keyPrefix?: string | undefined;
@@ -88,6 +89,18 @@ export class RedisCacheProvider implements ICacheProvider {
 
     async ttl(key: string): Promise<number> {
         return this.client.ttl(this.k(key));
+    }
+
+    async deleteByPrefix(prefix: string): Promise<number> {
+        const pattern = toScanPattern(assertTestPrefix(this.prefix, prefix));
+        let cursor = "0";
+        let deleted = 0;
+        do {
+            const [next, keys] = await this.client.scan(cursor, "MATCH", pattern, "COUNT", DELETE_BY_PREFIX_BATCH);
+            cursor = next;
+            if (keys.length > 0) deleted += await this.client.del(...keys);
+        } while (cursor !== "0");
+        return deleted;
     }
 
     async disconnect(): Promise<void> {

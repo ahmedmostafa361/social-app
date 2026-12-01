@@ -11,7 +11,22 @@ mongoose.set("strictQuery", true);
 
 let connecting: Promise<typeof mongoose> | null = null;
 
+const databaseName = (url: string): string => {
+    const match = /^mongodb(?:\+srv)?:\/\/[^/]+\/([^?]*)/.exec(url);
+    return match?.[1] ? decodeURIComponent(match[1]) : "";
+};
+
+const assertSafeDatabase = (): void => {
+    if (env.nodeEnv !== "test") return;
+    const name = databaseName(env.db.url);
+    if (!name.toLowerCase().includes("test")) {
+        throw new Error(`Refusing to connect: NODE_ENV=test needs a database name that contains "test" (got "${name}")`);
+    }
+};
+
 export async function connectDB(): Promise<typeof mongoose> {
+    assertSafeDatabase();
+
     if (mongoose.connection.readyState === 1) return mongoose;
 
     if (!connecting) {

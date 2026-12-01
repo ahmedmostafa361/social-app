@@ -17,5 +17,7 @@ export interface ICacheProvider {
 
     ttl(key: string): Promise<number>;
 
+    deleteByPrefix(prefix: string): Promise<number>;
+
     disconnect(): Promise<void>;
 }

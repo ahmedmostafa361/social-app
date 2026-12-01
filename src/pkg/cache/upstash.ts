@@ -1,6 +1,7 @@
 import { Redis } from "@upstash/redis";
 import { logger } from "../logger/logger.js";
 import type { ICacheProvider } from "./cache.interface.js";
+import { assertTestPrefix, DELETE_BY_PREFIX_BATCH, toScanPattern } from "./prefix-guard.js";
 
 export interface IUpstashConfig {
     keyPrefix?: string | undefined;
@@ -75,6 +76,18 @@ export class UpstashCacheProvider implements ICacheProvider {
 
     async ttl(key: string): Promise<number> {
         return this.client.ttl(this.k(key));
+    }
+
+    async deleteByPrefix(prefix: string): Promise<number> {
+        const pattern = toScanPattern(assertTestPrefix(this.prefix, prefix));
+        let cursor = "0";
+        let deleted = 0;
+        do {
+            const [next, keys] = await this.client.scan(cursor, { match: pattern, count: DELETE_BY_PREFIX_BATCH });
+            cursor = String(next);
+            if (keys.length > 0) deleted += await this.client.del(...keys);
+        } while (cursor !== "0");
+        return deleted;
     }
 
     async disconnect(): Promise<void> {
