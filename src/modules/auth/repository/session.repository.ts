@@ -1,4 +1,4 @@
-import type { HydratedDocument, Types } from "mongoose";
+import type { ClientSession, HydratedDocument, Types } from "mongoose";
 import { injectable } from "tsyringe";
 import { AbstractRepository } from "../../../lib/db/abstract.repository.js";
 import { Session, type ISession } from "../model/session.model.js";
@@ -40,10 +40,10 @@ export class SessionRepository extends AbstractRepository<ISession> {
         );
     }
 
-    async deleteUserSessions(userId: Id, exceptSessionId?: Id): Promise<number> {
+    async deleteUserSessions(userId: Id, exceptSessionId?: Id, session?: ClientSession): Promise<number> {
         const filter: Record<string, unknown> = { user: userId };
         if (exceptSessionId) filter["_id"] = { $ne: exceptSessionId };
-        const result = await this.model.deleteMany(filter);
+        const result = await this.model.deleteMany(filter, { session });
         return result.deletedCount;
     }
 

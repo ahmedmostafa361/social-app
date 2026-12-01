@@ -1,4 +1,5 @@
 import type {
+    ClientSession,
     DeleteResult,
     HydratedDocument,
     Model,
@@ -13,8 +14,10 @@ import type {
 export abstract class AbstractRepository<T> {
     protected constructor(protected readonly model: Model<T>) {}
 
-    async create(data: Partial<T> & { _id?: Types.ObjectId }): Promise<HydratedDocument<T>> {
-        return this.model.create(data);
+    async create(data: Partial<T> & { _id?: Types.ObjectId }, session?: ClientSession): Promise<HydratedDocument<T>> {
+        if (!session) return this.model.create(data);
+        const [created] = await (this.model as Model<any>).create([data], { session });
+        return created as HydratedDocument<T>;
     }
 
     async findOne(
@@ -52,12 +55,16 @@ export abstract class AbstractRepository<T> {
         });
     }
 
-    async updateMany(filter: QueryFilter<T>, update: UpdateQuery<T>): Promise<UpdateWriteOpResult> {
-        return this.model.updateMany(filter, update);
+    async updateMany(
+        filter: QueryFilter<T>,
+        update: UpdateQuery<T>,
+        session?: ClientSession
+    ): Promise<UpdateWriteOpResult> {
+        return this.model.updateMany(filter, update, { session });
     }
 
-    async deleteOne(filter: QueryFilter<T>): Promise<HydratedDocument<T> | null> {
-        return this.model.findOneAndDelete(filter);
+    async deleteOne(filter: QueryFilter<T>, session?: ClientSession): Promise<HydratedDocument<T> | null> {
+        return this.model.findOneAndDelete(filter, { session });
     }
 
     async deleteMany(filter: QueryFilter<T>): Promise<DeleteResult> {

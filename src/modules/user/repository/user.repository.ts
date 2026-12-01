@@ -1,6 +1,7 @@
-import type { HydratedDocument, Types } from "mongoose";
+import type { ClientSession, HydratedDocument, Types } from "mongoose";
 import { injectable } from "tsyringe";
 import { AbstractRepository } from "../../../lib/db/abstract.repository.js";
+import { flooredIncrement } from "../../../lib/db/counters.js";
 import { skipFor } from "../../../lib/utils/pagination.js";
 import type { IUser, PublicUserRow } from "../interface/user.interface.js";
 import { User } from "../model/user.model.js";
@@ -10,6 +11,13 @@ export const PUBLIC_USER_FIELDS = "userName bio profilePicture settings.isPrivat
 const MAX_PUSH_TOKENS = 10;
 
 type UserId = Types.ObjectId | string;
+
+export const buildSearchFilter = (regex: string, excludeIds: UserId[]) => ({
+    isDeleted: false,
+    isVerified: true,
+    _id: { $nin: excludeIds },
+    userName: { $regex: regex },
+});
 
 @injectable()
 export class UserRepository extends AbstractRepository<IUser> {
@@ -39,14 +47,15 @@ export class UserRepository extends AbstractRepository<IUser> {
 
     async incrementCounters(
         id: UserId,
-        counters: { followersCount?: number; followingCount?: number }
+        counters: { followersCount?: number; followingCount?: number },
+        session?: ClientSession
     ): Promise<void> {
-        await this.model.updateOne({ _id: id }, { $inc: counters });
+        await this.model.updateOne({ _id: id }, flooredIncrement(counters), { session, updatePipeline: true });
     }
 
-    async incrementFollowingForMany(ids: Types.ObjectId[], delta: number): Promise<void> {
+    async incrementFollowingForMany(ids: Types.ObjectId[], delta: number, session?: ClientSession): Promise<void> {
         if (ids.length === 0) return;
-        await this.model.updateMany({ _id: { $in: ids } }, { $inc: { followingCount: delta } });
+        await this.model.updateMany({ _id: { $in: ids } }, flooredIncrement({ followingCount: delta }), { session, updatePipeline: true });
     }
 
     async search(params: {
@@ -55,12 +64,7 @@ export class UserRepository extends AbstractRepository<IUser> {
         page: number;
         limit: number;
     }): Promise<{ users: PublicUserRow[]; total: number }> {
-        const filter = {
-            isDeleted: false,
-            isVerified: true,
-            _id: { $nin: params.excludeIds },
-            userName: { $regex: params.regex, $options: "i" },
-        };
+        const filter = buildSearchFilter(params.regex, params.excludeIds);
 
         const [users, total] = await Promise.all([
             this.model

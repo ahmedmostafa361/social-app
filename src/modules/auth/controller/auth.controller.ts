@@ -57,7 +57,7 @@ export class AuthController {
 
     resendVerification = async (req: Request, res: Response): Promise<void> => {
         const { email } = input(req, "body", emailOnlySchema);
-        await this.auth.resendVerification(email);
+        this.auth.resendVerification(email);
         res.status(200).json({
             message: "If an unverified account matches this email, we sent it a new code",
             success: true,
@@ -85,7 +85,7 @@ export class AuthController {
 
     forgotPassword = async (req: Request, res: Response): Promise<void> => {
         const { email } = input(req, "body", emailOnlySchema);
-        await this.auth.forgotPassword(email);
+        this.auth.forgotPassword(email);
         res.status(200).json({
             message: "If an account matches this email, we sent it a password reset code",
             success: true,

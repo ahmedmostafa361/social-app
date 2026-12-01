@@ -1,4 +1,4 @@
-import type { HydratedDocument, Types } from "mongoose";
+import type { ClientSession, HydratedDocument, Types } from "mongoose";
 import { injectable } from "tsyringe";
 import { AbstractRepository } from "../../../lib/db/abstract.repository.js";
 import { skipFor } from "../../../lib/utils/pagination.js";
@@ -37,11 +37,11 @@ export class CommentRepository extends AbstractRepository<IComment> {
         return { comments, total };
     }
 
-    async softDelete(commentId: Id): Promise<HydratedDocument<IComment> | null> {
+    async softDelete(commentId: Id, session?: ClientSession): Promise<HydratedDocument<IComment> | null> {
         return this.model.findOneAndUpdate(
             { _id: commentId, isDeleted: false },
             { $set: { isDeleted: true, deletedAt: new Date() }, $unset: { attachment: 1 } },
-            { returnDocument: "before" }
+            { returnDocument: "before", session }
         );
     }
 

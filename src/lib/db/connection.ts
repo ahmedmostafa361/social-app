@@ -24,6 +24,21 @@ const assertSafeDatabase = (): void => {
     }
 };
 
+export const TRANSACTIONS_UNSUPPORTED_MESSAGE =
+    "MongoDB must run as a replica set or behind mongos: transactions are required. Use Atlas, or start mongod with --replSet and run rs.initiate()";
+
+export const assertTransactionsSupported = (hello: Record<string, unknown>): void => {
+    const isReplicaSet = typeof hello.setName === "string" && hello.setName.length > 0;
+    const isMongos = hello.msg === "isdbgrid";
+    if (!isReplicaSet && !isMongos) throw new Error(TRANSACTIONS_UNSUPPORTED_MESSAGE);
+};
+
+const verifyTransactionSupport = async (): Promise<void> => {
+    const db = mongoose.connection.db;
+    if (!db) throw new Error("MongoDB connection has no database handle");
+    assertTransactionsSupported(await db.admin().command({ hello: 1 }));
+};
+
 export async function connectDB(): Promise<typeof mongoose> {
     assertSafeDatabase();
 
@@ -32,7 +47,15 @@ export async function connectDB(): Promise<typeof mongoose> {
     if (!connecting) {
         connecting = mongoose
             .connect(env.db.url, { serverSelectionTimeoutMS: 10_000 })
-            .then((connection) => {
+            .then(async (connection) => {
+                try {
+                    await verifyTransactionSupport();
+                } catch (error) {
+                    logger.error("MongoDB cannot run transactions", {
+                        error: error instanceof Error ? error.message : String(error),
+                    });
+                    process.exit(1);
+                }
                 logger.info("Connected to MongoDB");
                 return connection;
             })

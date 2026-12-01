@@ -1,5 +1,6 @@
 import { Types, type HydratedDocument } from "mongoose";
 import { inject, injectable } from "tsyringe";
+import { runInTransaction } from "../../../lib/db/transaction.js";
 import { TOKENS } from "../../../lib/di/tokens.js";
 import { buildPagination, type Pagination } from "../../../lib/utils/pagination.js";
 import { FollowStatus, RelationshipStatus } from "../enum/enum.js";
@@ -96,11 +97,21 @@ export class FollowService {
         const status = target.settings.isPrivate ? FollowStatus.PENDING : FollowStatus.ACCEPTED;
 
         try {
-            await this.follows.create({
-                follower: new Types.ObjectId(userId),
-                following: target._id,
-                status,
-                ...(status === FollowStatus.ACCEPTED ? { acceptedAt: new Date() } : {}),
+            await runInTransaction(async (session) => {
+                await this.follows.create(
+                    {
+                        follower: new Types.ObjectId(userId),
+                        following: target._id,
+                        status,
+                        ...(status === FollowStatus.ACCEPTED ? { acceptedAt: new Date() } : {}),
+                    },
+                    session
+                );
+
+                if (status === FollowStatus.ACCEPTED) {
+                    await this.users.incrementCounters(userId, { followingCount: 1 }, session);
+                    await this.users.incrementCounters(target._id, { followersCount: 1 }, session);
+                }
             });
         } catch (error) {
             if (!isDuplicateKey(error)) throw error;
@@ -108,55 +119,48 @@ export class FollowService {
             throw existing?.status === FollowStatus.PENDING ? alreadyRequested() : alreadyFollowing();
         }
 
-        if (status === FollowStatus.ACCEPTED) {
-            await Promise.all([
-                this.users.incrementCounters(userId, { followingCount: 1 }),
-                this.users.incrementCounters(target._id, { followersCount: 1 }),
-            ]);
-        }
-
         return { relationship: toRelationship(status) };
     }
 
     async unfollow(userId: string, targetId: string): Promise<{ wasRequest: boolean }> {
-        const removed = await this.follows.deleteOne({ follower: userId, following: targetId });
-        if (!removed) throw notFollowing();
+        return runInTransaction(async (session) => {
+            const removed = await this.follows.deleteOne({ follower: userId, following: targetId }, session);
+            if (!removed) throw notFollowing();
 
-        if (removed.status === FollowStatus.ACCEPTED) {
-            await Promise.all([
-                this.users.incrementCounters(userId, { followingCount: -1 }),
-                this.users.incrementCounters(targetId, { followersCount: -1 }),
-            ]);
-        }
+            if (removed.status === FollowStatus.ACCEPTED) {
+                await this.users.incrementCounters(userId, { followingCount: -1 }, session);
+                await this.users.incrementCounters(targetId, { followersCount: -1 }, session);
+            }
 
-        return { wasRequest: removed.status === FollowStatus.PENDING };
+            return { wasRequest: removed.status === FollowStatus.PENDING };
+        });
     }
 
     async removeFollower(userId: string, followerId: string): Promise<void> {
-        const removed = await this.follows.deleteOne({
-            follower: followerId,
-            following: userId,
-            status: FollowStatus.ACCEPTED,
-        });
-        if (!removed) throw notAFollower();
+        await runInTransaction(async (session) => {
+            const removed = await this.follows.deleteOne(
+                { follower: followerId, following: userId, status: FollowStatus.ACCEPTED },
+                session
+            );
+            if (!removed) throw notAFollower();
 
-        await Promise.all([
-            this.users.incrementCounters(userId, { followersCount: -1 }),
-            this.users.incrementCounters(followerId, { followingCount: -1 }),
-        ]);
+            await this.users.incrementCounters(userId, { followersCount: -1 }, session);
+            await this.users.incrementCounters(followerId, { followingCount: -1 }, session);
+        });
     }
 
     async acceptRequest(userId: string, requesterId: string): Promise<void> {
-        const accepted = await this.follows.updateOne(
-            { follower: requesterId, following: userId, status: FollowStatus.PENDING },
-            { $set: { status: FollowStatus.ACCEPTED, acceptedAt: new Date() } }
-        );
-        if (!accepted) throw followRequestNotFound();
+        await runInTransaction(async (session) => {
+            const accepted = await this.follows.updateOne(
+                { follower: requesterId, following: userId, status: FollowStatus.PENDING },
+                { $set: { status: FollowStatus.ACCEPTED, acceptedAt: new Date() } },
+                { session }
+            );
+            if (!accepted) throw followRequestNotFound();
 
-        await Promise.all([
-            this.users.incrementCounters(userId, { followersCount: 1 }),
-            this.users.incrementCounters(requesterId, { followingCount: 1 }),
-        ]);
+            await this.users.incrementCounters(userId, { followersCount: 1 }, session);
+            await this.users.incrementCounters(requesterId, { followingCount: 1 }, session);
+        });
     }
 
     async declineRequest(userId: string, requesterId: string): Promise<void> {
@@ -169,15 +173,15 @@ export class FollowService {
     }
 
     async acceptAllPending(userId: string): Promise<number> {
-        const followerIds = await this.follows.acceptAllPending(userId);
-        if (followerIds.length === 0) return 0;
+        return runInTransaction(async (session) => {
+            const { followerIds, modifiedCount } = await this.follows.acceptAllPending(userId, session);
+            if (modifiedCount === 0) return 0;
 
-        await Promise.all([
-            this.users.incrementCounters(userId, { followersCount: followerIds.length }),
-            this.users.incrementFollowingForMany(followerIds, 1),
-        ]);
+            await this.users.incrementCounters(userId, { followersCount: modifiedCount }, session);
+            await this.users.incrementFollowingForMany(followerIds, 1, session);
 
-        return followerIds.length;
+            return modifiedCount;
+        });
     }
 
     async listFollowers(

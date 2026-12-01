@@ -1,6 +1,7 @@
-import type { HydratedDocument, Types, UpdateQuery } from "mongoose";
+import type { ClientSession, HydratedDocument, Types, UpdateQuery } from "mongoose";
 import { injectable } from "tsyringe";
 import { AbstractRepository } from "../../../lib/db/abstract.repository.js";
+import { flooredIncrement } from "../../../lib/db/counters.js";
 import { skipFor } from "../../../lib/utils/pagination.js";
 import { Post, type IPost } from "../model/post.model.js";
 
@@ -41,8 +42,7 @@ export class PostRepository extends AbstractRepository<IPost> {
         );
     }
 
-    async incrementComments(postId: Id, delta: number): Promise<void> {
-        const filter = delta < 0 ? { _id: postId, commentsCount: { $gte: -delta } } : { _id: postId };
-        await this.model.updateOne(filter, { $inc: { commentsCount: delta } });
+    async incrementComments(postId: Id, delta: number, session?: ClientSession): Promise<void> {
+        await this.model.updateOne({ _id: postId }, flooredIncrement({ commentsCount: delta }), { session, updatePipeline: true });
     }
 }

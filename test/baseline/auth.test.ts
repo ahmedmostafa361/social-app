@@ -193,7 +193,7 @@ describe("auth: verification", () => {
         const resend = await t.request.post("/api/auth/resend-verification").send({ email: account.email });
         expect(resend.status).toBe(200);
 
-        expect(t.fakes.mail.to(account.email)).toHaveLength(2);
+        await vi.waitFor(() => expect(t.fakes.mail.to(account.email)).toHaveLength(2));
         const newCode = t.fakes.mail.lastCodeFor(account.email);
 
         if (newCode !== oldCode) {
@@ -580,6 +580,7 @@ describe("auth: forgot and reset password", () => {
         expect(known.status).toBe(200);
         expect(unknown.status).toBe(200);
         expect(known.body.message).toBe(unknown.body.message);
+        await vi.waitFor(() => expect(t.fakes.mail.to(user.email)).toHaveLength(1));
         expect(t.fakes.mail.to(user.email)).toHaveLength(1);
         expect(t.fakes.mail.to(user.email)[0]?.subject).toBe("Password reset code");
         expect(t.fakes.mail.to("ghost@example.test")).toHaveLength(0);
@@ -594,6 +595,7 @@ describe("auth: forgot and reset password", () => {
         expect(t.fakes.cache.has(`auth:login-lock:${user.id}`)).toBe(true);
 
         await t.request.post("/api/auth/forgot-password").send({ email: user.email });
+        await vi.waitFor(() => expect(t.fakes.mail.withSubject(user.email, "Password reset code")).toHaveLength(1));
         const code = t.fakes.mail.lastCodeFor(user.email);
         const before = await t.db.user(user.id);
 
@@ -621,6 +623,7 @@ describe("auth: forgot and reset password", () => {
     it("does not email a password-changed notice when the owner turned email notifications off", async () => {
         const user = await createUser({ emailNotifications: false });
         await t.request.post("/api/auth/forgot-password").send({ email: user.email });
+        await vi.waitFor(() => expect(t.fakes.mail.to(user.email)).toHaveLength(1));
         const code = t.fakes.mail.lastCodeFor(user.email);
 
         const res = await t.request
@@ -635,6 +638,7 @@ describe("auth: forgot and reset password", () => {
     it("a wrong reset code is rejected, counted and leaves the password and sessions alone", async () => {
         const user = await createUser();
         await t.request.post("/api/auth/forgot-password").send({ email: user.email });
+        await vi.waitFor(() => expect(t.fakes.mail.to(user.email)).toHaveLength(1));
         const real = t.fakes.mail.lastCodeFor(user.email);
         const wrong = real === "000000" ? "111111" : "000000";
         const before = await t.db.user(user.id);
@@ -664,6 +668,7 @@ describe("auth: forgot and reset password", () => {
     it("validates the new password", async () => {
         const user = await createUser();
         await t.request.post("/api/auth/forgot-password").send({ email: user.email });
+        await vi.waitFor(() => expect(t.fakes.mail.to(user.email)).toHaveLength(1));
         const code = t.fakes.mail.lastCodeFor(user.email);
 
         const weak = await t.request

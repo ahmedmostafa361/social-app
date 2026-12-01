@@ -1,4 +1,4 @@
-import { Types, type HydratedDocument } from "mongoose";
+import { Types, type ClientSession, type HydratedDocument } from "mongoose";
 import { injectable } from "tsyringe";
 import { AbstractRepository } from "../../../lib/db/abstract.repository.js";
 import { skipFor } from "../../../lib/utils/pagination.js";
@@ -83,19 +83,24 @@ export class FollowRepository extends AbstractRepository<IFollow> {
         return this.listBy("following", userId, FollowStatus.PENDING, page, limit);
     }
 
-    async acceptAllPending(userId: UserId): Promise<Types.ObjectId[]> {
-        const acceptedAt = new Date();
-        const result = await this.model.updateMany(
-            { following: userId, status: FollowStatus.PENDING },
-            { $set: { status: FollowStatus.ACCEPTED, acceptedAt } }
-        );
-        if (result.modifiedCount === 0) return [];
-
-        const rows = await this.model
-            .find({ following: userId, status: FollowStatus.ACCEPTED, acceptedAt })
+    async acceptAllPending(
+        userId: UserId,
+        session: ClientSession
+    ): Promise<{ followerIds: Types.ObjectId[]; modifiedCount: number }> {
+        const pending = await this.model
+            .find({ following: userId, status: FollowStatus.PENDING })
             .select("follower")
-            .lean<{ follower: Types.ObjectId }[]>();
-        return rows.map((row) => row.follower);
+            .session(session)
+            .lean<{ _id: Types.ObjectId; follower: Types.ObjectId }[]>();
+        if (pending.length === 0) return { followerIds: [], modifiedCount: 0 };
+
+        const result = await this.model.updateMany(
+            { _id: { $in: pending.map((row) => row._id) }, status: FollowStatus.PENDING },
+            { $set: { status: FollowStatus.ACCEPTED, acceptedAt: new Date() } },
+            { session }
+        );
+
+        return { followerIds: pending.map((row) => row.follower), modifiedCount: result.modifiedCount };
     }
 
     async relationshipMap(viewerId: UserId, targetIds: Types.ObjectId[]): Promise<Map<string, FollowStatus>> {

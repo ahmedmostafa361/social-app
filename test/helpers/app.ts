@@ -63,7 +63,8 @@ export function buildTestContainer(): DependencyContainer {
 }
 
 export function useTestApp() {
-    const request = supertest(createApp(buildTestContainer()));
+    const container = buildTestContainer();
+    const request = supertest(createApp(container));
 
     beforeAll(async () => {
         assertTestKeyPrefix();
@@ -85,5 +86,5 @@ export function useTestApp() {
         await db.disconnect();
     });
 
-    return { request, fakes, db };
+    return { request, fakes, db, container };
 }

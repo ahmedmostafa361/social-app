@@ -1,5 +1,6 @@
 import { Types, type HydratedDocument } from "mongoose";
 import { inject, injectable } from "tsyringe";
+import { runInTransaction } from "../../../lib/db/transaction.js";
 import { TOKENS } from "../../../lib/di/tokens.js";
 import { badRequest } from "../../../lib/errors/app.error.js";
 import type { AuthUser } from "../../../lib/middleware/auth.guard.js";
@@ -109,18 +110,23 @@ export class CommentService {
 
         let comment: HydratedDocument<IComment>;
         try {
-            comment = await this.comments.create({
-                postId: post._id,
-                userId: new Types.ObjectId(actor.userId),
-                content: data.content,
-                ...(attachment ? { attachment: attachment as IComment["attachment"] } : {}),
+            comment = await runInTransaction(async (session) => {
+                const created = await this.comments.create(
+                    {
+                        postId: post._id,
+                        userId: new Types.ObjectId(actor.userId),
+                        content: data.content,
+                        ...(attachment ? { attachment: attachment as IComment["attachment"] } : {}),
+                    },
+                    session
+                );
+                await this.posts.incrementComments(post._id, 1, session);
+                return created;
             });
         } catch (error) {
             this.media.deleteFilesInBackground([attachment?.key]);
             throw error;
         }
-
-        await this.posts.incrementComments(post._id, 1);
 
         if (!isOwner) {
             this.push.notifyUserInBackground(String(post.userId), {
@@ -214,10 +220,12 @@ export class CommentService {
 
         if (!sameId(comment.userId, userId) && !sameId(post.userId, userId)) throw cannotDeleteComment();
 
-        const deleted = await this.comments.softDelete(comment._id);
-        if (!deleted) throw commentNotFound();
-
-        await this.posts.incrementComments(post._id, -1);
+        const deleted = await runInTransaction(async (session) => {
+            const removed = await this.comments.softDelete(comment._id, session);
+            if (!removed) throw commentNotFound();
+            await this.posts.incrementComments(post._id, -1, session);
+            return removed;
+        });
         this.media.deleteFilesInBackground([deleted.attachment?.key]);
     }
 }

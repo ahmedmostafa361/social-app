@@ -1,9 +1,11 @@
 import type { HydratedDocument } from "mongoose";
 import { inject, injectable } from "tsyringe";
 import { AUTH_LIMITS } from "../../../lib/config/constants.js";
+import { runInTransaction } from "../../../lib/db/transaction.js";
 import { TOKENS } from "../../../lib/di/tokens.js";
 import type { EmailService } from "../../../lib/email/email.service.js";
 import { AppError } from "../../../lib/errors/app.error.js";
+import type { BackgroundRunner } from "../../../lib/utils/background.js";
 import type { RequestMeta } from "../../../lib/utils/request-meta.js";
 import { IdTokenError, type IIdTokenVerifier } from "../../../pkg/auth/id-token.interface.js";
 import { comparePassword, hashPassword } from "../../../pkg/utils/hash.js";
@@ -50,6 +52,7 @@ export class AuthService {
         @inject(TOKENS.services.Otp) private readonly otps: OtpService,
         @inject(TOKENS.services.LoginLock) private readonly loginLock: LoginLockService,
         @inject(TOKENS.utils.Email) private readonly email: EmailService,
+        @inject(TOKENS.utils.Background) private readonly background: BackgroundRunner,
         @inject(TOKENS.utils.UserMapper) private readonly mapper: UserMapper,
         @inject(TOKENS.providers.GoogleVerifier) private readonly google: IIdTokenVerifier
     ) {}
@@ -108,16 +111,20 @@ export class AuthService {
         return this.mapper.toUserJSON(updated ?? user);
     }
 
-    async resendVerification(email: string): Promise<void> {
-        const user = await this.users.findByEmail(email);
-        if (!user || user.isDeleted || user.isVerified) return;
-        await this.otps.send(email, OtpPurpose.VERIFY_EMAIL);
+    private sendOtpInBackground(email: string, purpose: OtpPurpose, isEligible: (user: IUser) => boolean): void {
+        this.background.run(async () => {
+            const user = await this.users.findByEmail(email);
+            if (!user || user.isDeleted || !isEligible(user)) return;
+            await this.otps.send(email, purpose, { skipIfCoolingDown: true });
+        });
     }
 
-    async forgotPassword(email: string): Promise<void> {
-        const user = await this.users.findByEmail(email);
-        if (!user || user.isDeleted) return;
-        await this.otps.send(email, OtpPurpose.RESET_PASSWORD);
+    resendVerification(email: string): void {
+        this.sendOtpInBackground(email, OtpPurpose.VERIFY_EMAIL, (user) => !user.isVerified);
+    }
+
+    forgotPassword(email: string): void {
+        this.sendOtpInBackground(email, OtpPurpose.RESET_PASSWORD, () => true);
     }
 
     async resetPassword({ email, code, newPassword }: ResetPasswordDto): Promise<void> {
@@ -183,6 +190,22 @@ export class AuthService {
         const existing = await this.users.findByEmail(email);
 
         if (existing?.isDeleted) throw accountDisabled();
+
+        if (existing && !existing.isVerified) {
+            const linked = await runInTransaction(async (session) => {
+                const updated = await this.users.updateOne(
+                    { _id: existing._id },
+                    {
+                        $set: { provider: Provider.GOOGLE, isVerified: true, googleId: payload.sub },
+                        $unset: { password: 1 },
+                    },
+                    { session, runValidators: false }
+                );
+                await this.sessions.deleteUserSessions(existing._id, undefined, session);
+                return updated;
+            });
+            return { ...(await this.issueLogin(linked ?? existing, meta)), isNewUser: false };
+        }
 
         if (existing) {
             const linked =

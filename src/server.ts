@@ -6,6 +6,7 @@ import { env } from "./lib/config/env.js";
 import { connectDB, disconnectDB } from "./lib/db/connection.js";
 import { registerDependencies } from "./lib/di/container.js";
 import { TOKENS } from "./lib/di/tokens.js";
+import type { BackgroundRunner } from "./lib/utils/background.js";
 import type { PushService } from "./modules/notification/service/push.service.js";
 import type { ICacheProvider } from "./pkg/cache/cache.interface.js";
 import { logger } from "./pkg/logger/logger.js";
@@ -13,7 +14,10 @@ import { logger } from "./pkg/logger/logger.js";
 registerDependencies(container);
 
 const cacheProvider = container.resolve<ICacheProvider>(TOKENS.providers.Cache);
+const background = container.resolve<BackgroundRunner>(TOKENS.utils.Background);
 const server = http.createServer(createApp(container));
+
+const BACKGROUND_DRAIN_MS = 5_000;
 
 let shuttingDown = false;
 
@@ -23,8 +27,12 @@ function shutdown(signal: string, exitCode = 0): void {
     logger.info(`${signal} received, shutting down`);
 
     server.close(() => {
-        void Promise.allSettled([disconnectDB(), cacheProvider.disconnect()]).then(() => process.exit(exitCode));
+        void background
+            .drain(BACKGROUND_DRAIN_MS)
+            .then(() => Promise.allSettled([disconnectDB(), cacheProvider.disconnect()]))
+            .then(() => process.exit(exitCode));
     });
+    server.closeIdleConnections();
 
     setTimeout(() => process.exit(1), 10_000).unref();
 }
