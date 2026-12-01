@@ -7,7 +7,9 @@ import { input } from "../../../lib/validation/validate.middleware.js";
 import {
     commentIdParamsSchema,
     createCommentSchema,
+    createReplySchema,
     listCommentsSchema,
+    listRepliesSchema,
     postIdParamsSchema,
     updateCommentSchema,
 } from "../dto/comment.dto.js";
@@ -29,6 +31,20 @@ export class CommentController {
         const query = input(req, "query", listCommentsSchema);
         const { comments, pagination } = await this.comments.listByPost(req.user?.userId, postId, query);
         res.status(200).json({ message: "Post comments", success: true, data: comments, pagination });
+    };
+
+    reply = async (req: Request, res: Response): Promise<void> => {
+        const { commentId } = input(req, "params", commentIdParamsSchema);
+        const data = input(req, "body", createReplySchema);
+        const reply = await this.comments.reply(currentUser(req), commentId, data, uploadedFiles(req)[0]);
+        res.status(201).json({ message: "Reply added", success: true, data: reply });
+    };
+
+    listReplies = async (req: Request, res: Response): Promise<void> => {
+        const { commentId } = input(req, "params", commentIdParamsSchema);
+        const query = input(req, "query", listRepliesSchema);
+        const { comments, pagination } = await this.comments.listReplies(req.user?.userId, commentId, query);
+        res.status(200).json({ message: "Comment replies", success: true, data: comments, pagination });
     };
 
     getById = async (req: Request, res: Response): Promise<void> => {

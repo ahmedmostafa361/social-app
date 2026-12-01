@@ -9,6 +9,9 @@ export interface IComment {
     postId: Types.ObjectId;
     userId: Types.ObjectId;
     content: string;
+    parentId: Types.ObjectId | null;
+    repliesCount: number;
+    replyToUserId?: Types.ObjectId;
     attachment?: IAttachment;
     isDeleted: boolean;
     deletedAt?: Date;
@@ -28,6 +31,20 @@ const commentSchema = new Schema<IComment>(
             type: Schema.Types.ObjectId,
             ref: "User",
             required: true,
+        },
+        parentId: {
+            type: Schema.Types.ObjectId,
+            ref: "Comment",
+            default: null,
+        },
+        repliesCount: {
+            type: Number,
+            default: 0,
+            min: 0,
+        },
+        replyToUserId: {
+            type: Schema.Types.ObjectId,
+            ref: "User",
         },
         content: {
             type: String,
@@ -55,7 +72,8 @@ commentSchema.pre("validate", function () {
     }
 });
 
-commentSchema.index({ postId: 1, isDeleted: 1, createdAt: -1 });
+commentSchema.index({ postId: 1, parentId: 1, isDeleted: 1, createdAt: -1, _id: -1 });
+commentSchema.index({ parentId: 1, isDeleted: 1, createdAt: 1, _id: 1 });
 commentSchema.index({ userId: 1, createdAt: -1 });
 
 export const Comment = model<IComment>("Comment", commentSchema);

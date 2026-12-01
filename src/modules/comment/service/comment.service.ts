@@ -14,7 +14,7 @@ import type { PostService } from "../../post/service/post.service.js";
 import type { PublicUser } from "../../user/interface/user.interface.js";
 import type { UserMapper } from "../../user/mapper/user.mapper.js";
 import type { UserRepository } from "../../user/repository/user.repository.js";
-import type { CreateCommentDto, ListCommentsDto, UpdateCommentDto } from "../dto/comment.dto.js";
+import type { CreateCommentDto, ListCommentsDto, ListRepliesDto, UpdateCommentDto } from "../dto/comment.dto.js";
 import {
     cannotDeleteComment,
     commentNotFound,
@@ -28,15 +28,23 @@ import type { CommentRepository } from "../repository/comment.repository.js";
 export interface CommentView {
     _id: Types.ObjectId;
     postId: Types.ObjectId;
+    parentId: Types.ObjectId | null;
     content: string;
     attachment: AttachmentView | null;
     author: PublicUser | null;
+    repliesCount: number;
+    replyTo: PublicUser | null;
     isOwner: boolean;
     canDelete: boolean;
     isEdited: boolean;
     editedAt: Date | null;
     createdAt: Date;
     updatedAt: Date;
+}
+
+interface DeletionOutcome {
+    files: (string | undefined)[];
+    commentIds: Types.ObjectId[];
 }
 
 const IMAGE_ONLY = ["image"] as const;
@@ -55,36 +63,51 @@ export class CommentService {
         @inject(TOKENS.utils.UserMapper) private readonly mapper: UserMapper
     ) {}
 
-    private async toView(
-        comment: HydratedDocument<IComment>,
-        author: PublicUser | null,
-        viewerId: string | undefined,
-        postOwnerId: Types.ObjectId | string
-    ): Promise<CommentView> {
-        const isOwner = sameId(comment.userId, viewerId);
-        return {
-            _id: comment._id,
-            postId: comment.postId,
-            content: comment.content,
-            attachment: comment.attachment ? await this.media.toAttachmentView(comment.attachment) : null,
-            author,
-            isOwner,
-            canDelete: isOwner || sameId(postOwnerId, viewerId),
-            isEdited: Boolean(comment.editedAt),
-            editedAt: comment.editedAt ?? null,
-            createdAt: comment.createdAt,
-            updatedAt: comment.updatedAt,
-        };
-    }
-
-    private async authorsById(ids: Types.ObjectId[]): Promise<Map<string, PublicUser>> {
+    private async peopleById(ids: Types.ObjectId[]): Promise<Map<string, PublicUser>> {
         const unique = [...new Map(ids.map((id) => [String(id), id])).values()];
         const users = await this.mapper.toPublicUsers(await this.users.findPublicByIds(unique));
         return new Map(users.map((user) => [String(user._id), user]));
     }
 
-    private async authorOf(userId: Types.ObjectId): Promise<PublicUser | null> {
-        return (await this.authorsById([userId])).get(String(userId)) ?? null;
+    private async toViews(
+        comments: HydratedDocument<IComment>[],
+        viewerId: string | undefined,
+        postOwnerId: Types.ObjectId | string
+    ): Promise<CommentView[]> {
+        const people = await this.peopleById(
+            comments.flatMap((comment) => (comment.replyToUserId ? [comment.userId, comment.replyToUserId] : [comment.userId]))
+        );
+
+        return Promise.all(
+            comments.map(async (comment) => {
+                const isOwner = sameId(comment.userId, viewerId);
+                return {
+                    _id: comment._id,
+                    postId: comment.postId,
+                    parentId: comment.parentId ?? null,
+                    content: comment.content,
+                    attachment: comment.attachment ? await this.media.toAttachmentView(comment.attachment) : null,
+                    author: people.get(String(comment.userId)) ?? null,
+                    repliesCount: comment.repliesCount ?? 0,
+                    replyTo: comment.replyToUserId ? (people.get(String(comment.replyToUserId)) ?? null) : null,
+                    isOwner,
+                    canDelete: isOwner || sameId(postOwnerId, viewerId),
+                    isEdited: Boolean(comment.editedAt),
+                    editedAt: comment.editedAt ?? null,
+                    createdAt: comment.createdAt,
+                    updatedAt: comment.updatedAt,
+                };
+            })
+        );
+    }
+
+    private async toView(
+        comment: HydratedDocument<IComment>,
+        viewerId: string | undefined,
+        postOwnerId: Types.ObjectId | string
+    ): Promise<CommentView> {
+        const [view] = await this.toViews([comment], viewerId, postOwnerId);
+        return view as CommentView;
     }
 
     async create(
@@ -134,7 +157,66 @@ export class CommentService {
             preview: comment.content,
         });
 
-        return this.toView(comment, await this.authorOf(comment.userId), actor.userId, post.userId);
+        return this.toView(comment, actor.userId, post.userId);
+    }
+
+    async reply(
+        actor: AuthUser,
+        commentId: string,
+        data: CreateCommentDto,
+        file: Express.Multer.File | undefined
+    ): Promise<CommentView> {
+        if (!data.content && !file) throw emptyComment();
+
+        const target = await this.comments.findActive(commentId);
+        if (!target) throw commentNotFound();
+
+        const parent = target.parentId ? await this.comments.findActive(target.parentId) : target;
+        if (!parent) throw commentNotFound();
+
+        const { post, isOwner } = await this.postService.getViewablePost(actor.userId, String(parent.postId));
+        if (!post.allowsComments && !isOwner) throw commentsDisabled();
+
+        const [attachment] = await this.media.storeFiles(file ? [file] : [], {
+            userId: actor.userId,
+            folder: "comments",
+            kinds: IMAGE_ONLY,
+        });
+
+        let reply: HydratedDocument<IComment>;
+        try {
+            reply = await runInTransaction(async (session) => {
+                const created = await this.comments.create(
+                    {
+                        postId: post._id,
+                        userId: new Types.ObjectId(actor.userId),
+                        parentId: parent._id,
+                        content: data.content,
+                        ...(target.parentId ? { replyToUserId: target.userId } : {}),
+                        ...(attachment ? { attachment: attachment as IComment["attachment"] } : {}),
+                    },
+                    session
+                );
+                if (!(await this.comments.addReply(parent._id, session))) throw commentNotFound();
+                await this.posts.incrementComments(post._id, 1, session);
+                return created;
+            });
+        } catch (error) {
+            this.media.deleteFilesInBackground([attachment?.key]);
+            throw error;
+        }
+
+        this.notifications.notifyInBackground({
+            type: NotificationType.REPLY,
+            recipientId: target.userId,
+            senderId: actor.userId,
+            targetType: NotificationTargetType.COMMENT,
+            targetId: reply._id,
+            postId: post._id,
+            preview: reply.content,
+        });
+
+        return this.toView(reply, actor.userId, post.userId);
     }
 
     async listByPost(
@@ -143,15 +225,27 @@ export class CommentService {
         { page, limit, sort }: ListCommentsDto
     ): Promise<{ comments: CommentView[]; pagination: Pagination }> {
         const { post } = await this.postService.getViewablePost(viewerId, postId);
-        const { comments, total } = await this.comments.listByPost(post._id, page, limit, sort);
-        const authors = await this.authorsById(comments.map((comment) => comment.userId));
+        const { comments, total } = await this.comments.listTopLevel(post._id, page, limit, sort);
 
         return {
-            comments: await Promise.all(
-                comments.map((comment) =>
-                    this.toView(comment, authors.get(String(comment.userId)) ?? null, viewerId, post.userId)
-                )
-            ),
+            comments: await this.toViews(comments, viewerId, post.userId),
+            pagination: buildPagination(page, limit, total),
+        };
+    }
+
+    async listReplies(
+        viewerId: string | undefined,
+        commentId: string,
+        { page, limit }: ListRepliesDto
+    ): Promise<{ comments: CommentView[]; pagination: Pagination }> {
+        const parent = await this.comments.findActive(commentId);
+        if (!parent || parent.parentId) throw commentNotFound();
+
+        const { post } = await this.postService.getViewablePost(viewerId, String(parent.postId));
+        const { comments, total } = await this.comments.listReplies(parent._id, page, limit);
+
+        return {
+            comments: await this.toViews(comments, viewerId, post.userId),
             pagination: buildPagination(page, limit, total),
         };
     }
@@ -161,7 +255,7 @@ export class CommentService {
         if (!comment) throw commentNotFound();
 
         const { post } = await this.postService.getViewablePost(viewerId, String(comment.postId));
-        return this.toView(comment, await this.authorOf(comment.userId), viewerId, post.userId);
+        return this.toView(comment, viewerId, post.userId);
     }
 
     async update(
@@ -206,7 +300,7 @@ export class CommentService {
         }
 
         this.media.deleteFilesInBackground([replacedKey]);
-        return this.toView(updated, await this.authorOf(updated.userId), userId, post.userId);
+        return this.toView(updated, userId, post.userId);
     }
 
     async delete(userId: string, commentId: string): Promise<void> {
@@ -218,18 +312,35 @@ export class CommentService {
 
         if (!sameId(comment.userId, userId) && !sameId(post.userId, userId)) throw cannotDeleteComment();
 
-        const deleted = await runInTransaction(async (session) => {
-            const removed = await this.comments.softDelete(comment._id, session);
-            if (!removed) throw commentNotFound();
-            await this.posts.incrementComments(post._id, -1, session);
-            return removed;
+        const { files, commentIds } = comment.parentId
+            ? await this.deleteReply(comment, post._id)
+            : await this.deleteWithReplies(comment, post._id);
+
+        this.media.deleteFilesInBackground(files);
+        await this.notifications.removeForComments(commentIds);
+    }
+
+    private async deleteReply(reply: HydratedDocument<IComment>, postId: Types.ObjectId): Promise<DeletionOutcome> {
+        const removed = await runInTransaction(async (session) => {
+            const result = await this.comments.softDelete(reply._id, session);
+            if (!result) throw commentNotFound();
+            await this.comments.removeReply(reply.parentId as Types.ObjectId, session);
+            await this.posts.incrementComments(postId, -1, session);
+            return result;
         });
-        this.media.deleteFilesInBackground([deleted.attachment?.key]);
-        await this.notifications.remove({
-            recipientId: post.userId,
-            senderId: comment.userId,
-            type: NotificationType.COMMENT,
-            targetId: comment._id,
+        return { files: [removed.attachment?.key], commentIds: [reply._id] };
+    }
+
+    private async deleteWithReplies(comment: HydratedDocument<IComment>, postId: Types.ObjectId): Promise<DeletionOutcome> {
+        const removed = await runInTransaction(async (session) => {
+            const result = await this.comments.softDeleteWithReplies(comment._id, session);
+            if (!result) throw commentNotFound();
+            await this.posts.incrementComments(postId, -(1 + result.replies.length), session);
+            return result;
         });
+        return {
+            files: [removed.comment.attachment?.key, ...removed.replies.map((reply) => reply.attachment?.key)],
+            commentIds: [comment._id, ...removed.replies.map((reply) => reply._id)],
+        };
     }
 }

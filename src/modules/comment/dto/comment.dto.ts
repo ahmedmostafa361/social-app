@@ -25,6 +25,10 @@ export const listCommentsSchema = paginationSchema.extend({
     sort: z.enum(["newest", "oldest"]).default("newest"),
 });
 
+export const createReplySchema = createCommentSchema;
+
+export const listRepliesSchema = paginationSchema.extend({});
+
 export const postIdParamsSchema = z.object({
     postId: objectIdSchema("post id"),
 });
@@ -35,4 +39,5 @@ export const commentIdParamsSchema = z.object({
 
 export type CreateCommentDto = z.output<typeof createCommentSchema>;
 export type UpdateCommentDto = z.output<typeof updateCommentSchema>;
+export type ListRepliesDto = z.output<typeof listRepliesSchema>;
 export type ListCommentsDto = z.output<typeof listCommentsSchema>;

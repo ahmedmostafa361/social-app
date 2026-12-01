@@ -7,6 +7,7 @@ import type { MediaService } from "../../../lib/media/media.service.js";
 import { buildPagination, type Pagination } from "../../../lib/utils/pagination.js";
 import type { CommentRepository } from "../../comment/repository/comment.repository.js";
 import type { IUser, PublicUser } from "../../user/interface/user.interface.js";
+import type { NotificationService } from "../../notification/service/notification.service.js";
 import type { UserMapper } from "../../user/mapper/user.mapper.js";
 import type { FollowRepository } from "../../user/repository/follow.repository.js";
 import type { UserRepository } from "../../user/repository/user.repository.js";
@@ -58,6 +59,7 @@ export class PostService {
         @inject(TOKENS.repositories.User) private readonly users: UserRepository,
         @inject(TOKENS.repositories.Follow) private readonly follows: FollowRepository,
         @inject(TOKENS.repositories.Comment) private readonly comments: CommentRepository,
+        @inject(TOKENS.services.Notification) private readonly notifications: NotificationService,
         @inject(TOKENS.utils.Media) private readonly media: MediaService,
         @inject(TOKENS.utils.UserMapper) private readonly mapper: UserMapper
     ) {}
@@ -212,5 +214,6 @@ export class PostService {
 
         const commentFiles = await this.comments.softDeleteByPost(post._id);
         this.media.deleteFilesInBackground([...deleted.attachments.map((item) => item.key), ...commentFiles]);
+        await this.notifications.removeForPost(post._id);
     }
 }

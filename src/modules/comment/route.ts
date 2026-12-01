@@ -9,7 +9,9 @@ import type { CommentController } from "./controller/comment.controller.js";
 import {
     commentIdParamsSchema,
     createCommentSchema,
+    createReplySchema,
     listCommentsSchema,
+    listRepliesSchema,
     postIdParamsSchema,
     updateCommentSchema,
 } from "./dto/comment.dto.js";
@@ -34,8 +36,13 @@ export function buildCommentRouter(container: DependencyContainer): Router {
     const commentController = container.resolve<CommentController>(TOKENS.controllers.Comment);
     const { required: authGuard, optional: optionalGuard } = container.resolve<AuthGuard>(TOKENS.utils.AuthGuard);
 
+    const limiter = container.resolve<RateLimiter>(TOKENS.utils.RateLimiter);
+
+    const commentLimit = limiter.limit({ name: "create-comment", windowSeconds: 3600, max: 120 });
     const uploadImage = uploadFiles({ field: "attachment", maxCount: 1, kinds: ["image"] });
 
+    router.post("/:commentId/replies", authGuard, commentLimit, uploadImage, validate({ params: commentIdParamsSchema, body: createReplySchema }), commentController.reply);
+    router.get("/:commentId/replies", optionalGuard, validate({ params: commentIdParamsSchema, query: listRepliesSchema }), commentController.listReplies);
     router.get("/:commentId", optionalGuard, validate({ params: commentIdParamsSchema }), commentController.getById);
     router.patch("/:commentId", authGuard, uploadImage, validate({ params: commentIdParamsSchema, body: updateCommentSchema }), commentController.update);
     router.delete("/:commentId", authGuard, validate({ params: commentIdParamsSchema }), commentController.delete);

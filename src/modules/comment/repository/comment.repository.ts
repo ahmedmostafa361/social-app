@@ -1,10 +1,16 @@
 import type { ClientSession, HydratedDocument, Types } from "mongoose";
 import { injectable } from "tsyringe";
 import { AbstractRepository } from "../../../lib/db/abstract.repository.js";
+import { flooredIncrement } from "../../../lib/db/counters.js";
 import { skipFor } from "../../../lib/utils/pagination.js";
 import { Comment, type IComment } from "../model/comment.model.js";
 
 type Id = Types.ObjectId | string;
+
+export interface ReplyRef {
+    _id: Types.ObjectId;
+    attachment?: { key?: string };
+}
 
 export type CommentSort = "newest" | "oldest";
 
@@ -18,14 +24,30 @@ export class CommentRepository extends AbstractRepository<IComment> {
         return this.model.findOne({ _id: commentId, isDeleted: false });
     }
 
-    async listByPost(
+    async listTopLevel(
         postId: Id,
         page: number,
         limit: number,
         sort: CommentSort
     ): Promise<{ comments: HydratedDocument<IComment>[]; total: number }> {
-        const filter = { postId, isDeleted: false };
         const direction = sort === "oldest" ? 1 : -1;
+        return this.paginate({ postId, parentId: null, isDeleted: false }, page, limit, direction);
+    }
+
+    async listReplies(
+        parentId: Id,
+        page: number,
+        limit: number
+    ): Promise<{ comments: HydratedDocument<IComment>[]; total: number }> {
+        return this.paginate({ parentId, isDeleted: false }, page, limit, 1);
+    }
+
+    private async paginate(
+        filter: Record<string, unknown>,
+        page: number,
+        limit: number,
+        direction: 1 | -1
+    ): Promise<{ comments: HydratedDocument<IComment>[]; total: number }> {
         const [comments, total] = await Promise.all([
             this.model
                 .find(filter)
@@ -35,6 +57,49 @@ export class CommentRepository extends AbstractRepository<IComment> {
             this.model.countDocuments(filter),
         ]);
         return { comments, total };
+    }
+
+    async addReply(parentId: Id, session?: ClientSession): Promise<boolean> {
+        const result = await this.model.updateOne(
+            { _id: parentId, isDeleted: false },
+            flooredIncrement({ repliesCount: 1 }),
+            { session, updatePipeline: true }
+        );
+        return result.matchedCount > 0;
+    }
+
+    async removeReply(parentId: Id, session?: ClientSession): Promise<void> {
+        await this.model.updateOne({ _id: parentId }, flooredIncrement({ repliesCount: -1 }), {
+            session,
+            updatePipeline: true,
+        });
+    }
+
+    async softDeleteWithReplies(
+        commentId: Id,
+        session?: ClientSession
+    ): Promise<{ comment: HydratedDocument<IComment>; replies: ReplyRef[] } | null> {
+        const comment = await this.model.findOneAndUpdate(
+            { _id: commentId, isDeleted: false },
+            { $set: { isDeleted: true, deletedAt: new Date(), repliesCount: 0 }, $unset: { attachment: 1 } },
+            { returnDocument: "before", session }
+        );
+        if (!comment) return null;
+
+        const replies = await this.model
+            .find({ parentId: commentId, isDeleted: false })
+            .select("_id attachment.key")
+            .session(session ?? null)
+            .lean<ReplyRef[]>();
+
+        if (replies.length > 0) {
+            await this.model.updateMany(
+                { _id: { $in: replies.map((reply) => reply._id) } },
+                { $set: { isDeleted: true, deletedAt: new Date() }, $unset: { attachment: 1 } },
+                { session }
+            );
+        }
+        return { comment, replies };
     }
 
     async softDelete(commentId: Id, session?: ClientSession): Promise<HydratedDocument<IComment> | null> {

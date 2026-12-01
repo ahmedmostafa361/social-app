@@ -117,4 +117,15 @@ export class NotificationRepository extends AbstractRepository<INotification> {
         });
         return result.deletedCount;
     }
+
+    async deleteByTargets(types: NotificationType[], targetIds: Id[]): Promise<number> {
+        if (targetIds.length === 0) return 0;
+        const result = await this.model.deleteMany({ type: { $in: types }, targetId: { $in: targetIds } });
+        return result.deletedCount;
+    }
+
+    async deleteByPost(types: NotificationType[], postId: Id): Promise<number> {
+        const result = await this.model.deleteMany({ type: { $in: types }, postId });
+        return result.deletedCount;
+    }
 }

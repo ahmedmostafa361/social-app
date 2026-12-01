@@ -185,6 +185,26 @@ export class NotificationService {
         }
     }
 
+    async removeForComments(commentIds: Id[]): Promise<void> {
+        try {
+            await this.notifications.deleteByTargets([NotificationType.COMMENT, NotificationType.REPLY], commentIds);
+        } catch (error) {
+            logger.warn("Could not remove comment notifications", {
+                error: error instanceof Error ? error.message : String(error),
+            });
+        }
+    }
+
+    async removeForPost(postId: Id): Promise<void> {
+        try {
+            await this.notifications.deleteByPost([NotificationType.COMMENT, NotificationType.REPLY], postId);
+        } catch (error) {
+            logger.warn("Could not remove post notifications", {
+                error: error instanceof Error ? error.message : String(error),
+            });
+        }
+    }
+
     private toView(row: NotificationRow, senders: Map<string, PublicUser>): NotificationView {
         return {
             _id: row._id,
