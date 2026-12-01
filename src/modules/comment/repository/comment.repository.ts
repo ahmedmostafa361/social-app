@@ -1,4 +1,5 @@
 import type { HydratedDocument, Types } from "mongoose";
+import { injectable } from "tsyringe";
 import { AbstractRepository } from "../../../lib/db/abstract.repository.js";
 import { skipFor } from "../../../lib/utils/pagination.js";
 import { Comment, type IComment } from "../model/comment.model.js";
@@ -7,7 +8,8 @@ type Id = Types.ObjectId | string;
 
 export type CommentSort = "newest" | "oldest";
 
-class CommentRepository extends AbstractRepository<IComment> {
+@injectable()
+export class CommentRepository extends AbstractRepository<IComment> {
     constructor() {
         super(Comment);
     }
@@ -57,5 +59,3 @@ class CommentRepository extends AbstractRepository<IComment> {
         return withFiles.flatMap((item) => (item.attachment?.key ? [item.attachment.key] : []));
     }
 }
-
-export const commentRepository = new CommentRepository();

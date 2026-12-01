@@ -1,0 +1,10 @@
+{
+    "extends": "./tsconfig.json",
+    "compilerOptions": {
+        "rootDir": ".",
+        "rootDirs": [".", "./test/setup/mirror"],
+        "noEmit": true,
+        "types": ["node"]
+    },
+    "include": ["src", "test", "vitest.config.ts", "vitest.redis.config.ts"]
+}

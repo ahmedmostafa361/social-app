@@ -39,6 +39,16 @@ export interface IFollow {
     updatedAt: Date;
 }
 
+export interface PublicUserRow {
+    _id: Types.ObjectId;
+    userName: string;
+    bio?: string;
+    profilePicture?: string | null;
+    settings?: { isPrivate?: boolean };
+    followersCount?: number;
+    followingCount?: number;
+}
+
 export interface PublicUser {
     _id: Types.ObjectId;
     userName: string;

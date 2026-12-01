@@ -1,12 +1,15 @@
 import type { HydratedDocument, Types } from "mongoose";
-import { deleteFilesInBackground } from "../../../lib/cloud/init.js";
+import { inject, injectable } from "tsyringe";
+import { TOKENS } from "../../../lib/di/tokens.js";
 import { badRequest } from "../../../lib/errors/app.error.js";
-import { storeFiles, toAttachmentViews, type AttachmentView, type NewAttachment } from "../../../lib/media/media.js";
+import type { AttachmentView, NewAttachment } from "../../../lib/media/media.js";
+import type { MediaService } from "../../../lib/media/media.service.js";
 import { buildPagination, type Pagination } from "../../../lib/utils/pagination.js";
-import { commentRepository } from "../../comment/repository/comment.repository.js";
+import type { CommentRepository } from "../../comment/repository/comment.repository.js";
 import type { IUser, PublicUser } from "../../user/interface/user.interface.js";
-import { followRepository } from "../../user/repository/follow.repository.js";
-import { toPublicUser, userRepository } from "../../user/repository/user.repository.js";
+import type { UserMapper } from "../../user/mapper/user.mapper.js";
+import type { FollowRepository } from "../../user/repository/follow.repository.js";
+import type { UserRepository } from "../../user/repository/user.repository.js";
 import { userNotFound } from "../../user/errors.js";
 import type { CreatePostDto, UpdatePostDto } from "../dto/post.dto.js";
 import { PostVisibility } from "../enum/enum.js";
@@ -19,7 +22,7 @@ import {
     tooManyAttachments,
 } from "../errors.js";
 import { POST_LIMITS, type IPost } from "../model/post.model.js";
-import { postRepository } from "../repository/post.repository.js";
+import type { PostRepository } from "../repository/post.repository.js";
 
 export interface PostView {
     _id: Types.ObjectId;
@@ -48,12 +51,22 @@ const MEDIA_KINDS = ["image", "video"] as const;
 const sameId = (left: Types.ObjectId | string, right: Types.ObjectId | string | undefined): boolean =>
     right !== undefined && String(left) === String(right);
 
-class PostService {
+@injectable()
+export class PostService {
+    constructor(
+        @inject(TOKENS.repositories.Post) private readonly posts: PostRepository,
+        @inject(TOKENS.repositories.User) private readonly users: UserRepository,
+        @inject(TOKENS.repositories.Follow) private readonly follows: FollowRepository,
+        @inject(TOKENS.repositories.Comment) private readonly comments: CommentRepository,
+        @inject(TOKENS.utils.Media) private readonly media: MediaService,
+        @inject(TOKENS.utils.UserMapper) private readonly mapper: UserMapper
+    ) {}
+
     async toView(post: HydratedDocument<IPost>, author: PublicUser, viewerId: string | undefined): Promise<PostView> {
         return {
             _id: post._id,
             content: post.content,
-            attachments: await toAttachmentViews(post.attachments),
+            attachments: await this.media.toAttachmentViews(post.attachments),
             visibility: post.visibility,
             allowsComments: post.allowsComments,
             commentsCount: post.commentsCount,
@@ -68,10 +81,10 @@ class PostService {
     }
 
     async getViewablePost(viewerId: string | undefined, postId: string): Promise<ViewablePost> {
-        const post = await postRepository.findActive(postId);
+        const post = await this.posts.findActive(postId);
         if (!post) throw postNotFound();
 
-        const author = await userRepository.findActiveById(post.userId);
+        const author = await this.users.findActiveById(post.userId);
         if (!author) throw postNotFound();
 
         const isOwner = sameId(author._id, viewerId);
@@ -80,7 +93,7 @@ class PostService {
         if (!author.isVerified || post.visibility === PostVisibility.ONLY_ME) throw postNotFound();
 
         const followersOnly = post.visibility === PostVisibility.FOLLOWERS || author.settings.isPrivate;
-        if (followersOnly && !(viewerId && (await followRepository.isAcceptedFollower(viewerId, author._id)))) {
+        if (followersOnly && !(viewerId && (await this.follows.isAcceptedFollower(viewerId, author._id)))) {
             throw followersOnlyPost();
         }
 
@@ -94,9 +107,9 @@ class PostService {
     }
 
     private async authorOf(userId: string): Promise<PublicUser> {
-        const user = await userRepository.findActiveById(userId);
+        const user = await this.users.findActiveById(userId);
         if (!user) throw userNotFound();
-        return toPublicUser(user);
+        return this.mapper.toPublicUser(user);
     }
 
     async create(userId: string, data: CreatePostDto, files: Express.Multer.File[]): Promise<PostView> {
@@ -104,10 +117,10 @@ class PostService {
         if (files.length > POST_LIMITS.maxAttachments) throw tooManyAttachments(POST_LIMITS.maxAttachments);
 
         const author = await this.authorOf(userId);
-        const attachments = await storeFiles(files, { userId, folder: "posts", kinds: MEDIA_KINDS });
+        const attachments = await this.media.storeFiles(files, { userId, folder: "posts", kinds: MEDIA_KINDS });
 
         try {
-            const post = await postRepository.create({
+            const post = await this.posts.create({
                 userId: author._id,
                 content: data.content,
                 visibility: data.visibility,
@@ -116,7 +129,7 @@ class PostService {
             });
             return this.toView(post, author, userId);
         } catch (error) {
-            deleteFilesInBackground(attachments.map((item) => item.key));
+            this.media.deleteFilesInBackground(attachments.map((item) => item.key));
             throw error;
         }
     }
@@ -128,7 +141,7 @@ class PostService {
     ): Promise<{ posts: PostView[]; pagination: Pagination }> {
         const [author, { posts, total }] = await Promise.all([
             this.authorOf(userId),
-            postRepository.listByUser(userId, page, limit),
+            this.posts.listByUser(userId, page, limit),
         ]);
 
         return {
@@ -139,7 +152,7 @@ class PostService {
 
     async getById(viewerId: string | undefined, postId: string): Promise<PostView> {
         const { post, author } = await this.getViewablePost(viewerId, postId);
-        return this.toView(post, await toPublicUser(author), viewerId);
+        return this.toView(post, await this.mapper.toPublicUser(author), viewerId);
     }
 
     async update(userId: string, postId: string, data: UpdatePostDto, files: Express.Multer.File[]): Promise<PostView> {
@@ -164,7 +177,7 @@ class PostService {
         const content = data.content ?? post.content;
         if (!content && kept.length + files.length === 0) throw emptyPost();
 
-        const added: NewAttachment[] = await storeFiles(files, { userId, folder: "posts", kinds: MEDIA_KINDS });
+        const added: NewAttachment[] = await this.media.storeFiles(files, { userId, folder: "posts", kinds: MEDIA_KINDS });
         const contentChanged = data.content !== undefined && data.content !== post.content;
         const attachmentsChanged = removed.length > 0 || added.length > 0;
 
@@ -177,29 +190,27 @@ class PostService {
 
         let updated: HydratedDocument<IPost> | null;
         try {
-            updated = await postRepository.updateOwned(post._id, userId, { $set });
+            updated = await this.posts.updateOwned(post._id, userId, { $set });
         } catch (error) {
-            deleteFilesInBackground(added.map((item) => item.key));
+            this.media.deleteFilesInBackground(added.map((item) => item.key));
             throw error;
         }
 
         if (!updated) {
-            deleteFilesInBackground(added.map((item) => item.key));
+            this.media.deleteFilesInBackground(added.map((item) => item.key));
             throw postNotFound();
         }
 
-        deleteFilesInBackground(removed.map((item) => item.key));
+        this.media.deleteFilesInBackground(removed.map((item) => item.key));
         return this.toView(updated, await this.authorOf(userId), userId);
     }
 
     async delete(userId: string, postId: string): Promise<void> {
         const post = await this.getOwnedPost(userId, postId);
-        const deleted = await postRepository.softDelete(post._id, userId);
+        const deleted = await this.posts.softDelete(post._id, userId);
         if (!deleted) throw postNotFound();
 
-        const commentFiles = await commentRepository.softDeleteByPost(post._id);
-        deleteFilesInBackground([...deleted.attachments.map((item) => item.key), ...commentFiles]);
+        const commentFiles = await this.comments.softDeleteByPost(post._id);
+        this.media.deleteFilesInBackground([...deleted.attachments.map((item) => item.key), ...commentFiles]);
     }
 }
-
-export const postService = new PostService();

@@ -1,18 +1,15 @@
+import { inject, injectable } from "tsyringe";
 import { env } from "../../../lib/config/env.js";
-import {
-    buildObjectKey,
-    cloudProvider,
-    deleteFilesInBackground,
-    fileUrl,
-    isKeyInFolder,
-} from "../../../lib/cloud/init.js";
+import { TOKENS } from "../../../lib/di/tokens.js";
 import { AppError, badRequest, notFound } from "../../../lib/errors/app.error.js";
 import { detectFormat, findFormat, SIGNATURE_BYTES } from "../../../lib/media/file-type.js";
-import { assertValidFormat, storeFiles } from "../../../lib/media/media.js";
+import { assertValidFormat } from "../../../lib/media/media.js";
+import type { MediaService } from "../../../lib/media/media.service.js";
+import type { ICloudProvider } from "../../../pkg/cloud/cloud.interface.js";
 import { escapeRegex } from "../../../pkg/utils/string.js";
 import type { ProfilePictureUploadUrlDto } from "../dto/user.dto.js";
 import { userNotFound } from "../errors.js";
-import { userRepository } from "../repository/user.repository.js";
+import type { UserRepository } from "../repository/user.repository.js";
 
 export interface ProfilePictureResult {
     profilePicture: string | null;
@@ -32,22 +29,29 @@ const profileKeyPattern = new RegExp(
     `^${escapeRegex(env.s3.keyPrefix)}/users/([0-9a-f]{24})/profile/[0-9a-f-]{36}\\.[a-z0-9]{2,5}$`
 );
 
-class ProfilePictureService {
+@injectable()
+export class ProfilePictureService {
+    constructor(
+        @inject(TOKENS.repositories.User) private readonly users: UserRepository,
+        @inject(TOKENS.providers.Cloud) private readonly cloud: ICloudProvider,
+        @inject(TOKENS.utils.Media) private readonly media: MediaService
+    ) {}
+
     private async replace(userId: string, key: string): Promise<ProfilePictureResult> {
-        const previous = await userRepository.setProfilePicture(userId, key);
+        const previous = await this.users.setProfilePicture(userId, key);
         if (!previous) {
-            deleteFilesInBackground([key]);
+            this.media.deleteFilesInBackground([key]);
             throw userNotFound();
         }
         if (previous.profilePicture && previous.profilePicture !== key) {
-            deleteFilesInBackground([previous.profilePicture]);
+            this.media.deleteFilesInBackground([previous.profilePicture]);
         }
-        return { profilePicture: await fileUrl(key) };
+        return { profilePicture: await this.media.fileUrl(key) };
     }
 
     async upload(userId: string, file: Express.Multer.File | undefined): Promise<ProfilePictureResult> {
         if (!file) throw badRequest('Send the image in the "image" field', "FILE_REQUIRED");
-        const [stored] = await storeFiles([file], { userId, folder: "profile", kinds: IMAGE_ONLY });
+        const [stored] = await this.media.storeFiles([file], { userId, folder: "profile", kinds: IMAGE_ONLY });
         if (!stored) throw badRequest('Send the image in the "image" field', "FILE_REQUIRED");
         return this.replace(userId, stored.key);
     }
@@ -56,8 +60,8 @@ class ProfilePictureService {
         const format = findFormat(contentType, IMAGE_ONLY);
         if (!format) throw new AppError("Unsupported image type", 415, { code: "UNSUPPORTED_FILE_TYPE" });
 
-        const key = buildObjectKey(userId, "profile", format.extension);
-        const uploadUrl = await cloudProvider.createUploadUrl({
+        const key = this.media.buildObjectKey(userId, "profile", format.extension);
+        const uploadUrl = await this.cloud.createUploadUrl({
             key,
             contentType: format.mimeType,
             contentLength: size,
@@ -74,22 +78,22 @@ class ProfilePictureService {
     }
 
     async confirm(userId: string, key: string): Promise<ProfilePictureResult> {
-        if (!isKeyInFolder(key, userId, "profile")) {
+        if (!this.media.isKeyInFolder(key, userId, "profile")) {
             throw badRequest("This upload key doesn't belong to your profile", "INVALID_UPLOAD_KEY");
         }
 
-        const user = await userRepository.findActiveById(userId);
+        const user = await this.users.findActiveById(userId);
         if (!user) throw userNotFound();
-        if (user.profilePicture === key) return { profilePicture: await fileUrl(key) };
+        if (user.profilePicture === key) return { profilePicture: await this.media.fileUrl(key) };
 
-        const info = await cloudProvider.getObjectInfo(key);
+        const info = await this.cloud.getObjectInfo(key);
         if (!info) throw notFound("Upload the image to the upload URL first", "UPLOAD_NOT_FOUND");
 
         try {
-            const signature = await cloudProvider.readBytes(key, SIGNATURE_BYTES);
+            const signature = await this.cloud.readBytes(key, SIGNATURE_BYTES);
             assertValidFormat(detectFormat(signature), IMAGE_ONLY, info.size, "Uploaded file");
         } catch (error) {
-            deleteFilesInBackground([key]);
+            this.media.deleteFilesInBackground([key]);
             throw error;
         }
 
@@ -112,11 +116,9 @@ class ProfilePictureService {
     }
 
     async remove(userId: string): Promise<ProfilePictureResult> {
-        const previous = await userRepository.setProfilePicture(userId, null);
+        const previous = await this.users.setProfilePicture(userId, null);
         if (!previous) throw userNotFound();
-        deleteFilesInBackground([previous.profilePicture]);
+        this.media.deleteFilesInBackground([previous.profilePicture]);
         return { profilePicture: null };
     }
 }
-
-export const profilePictureService = new ProfilePictureService();

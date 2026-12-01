@@ -1,9 +1,11 @@
 import type { HydratedDocument, Types } from "mongoose";
+import { injectable } from "tsyringe";
 import { AbstractRepository } from "../../../lib/db/abstract.repository.js";
 import type { OtpPurpose } from "../enum/enum.js";
 import { Otp, type IOtp } from "../model/otp.model.js";
 
-class OtpRepository extends AbstractRepository<IOtp> {
+@injectable()
+export class OtpRepository extends AbstractRepository<IOtp> {
     constructor() {
         super(Otp);
     }
@@ -43,5 +45,3 @@ class OtpRepository extends AbstractRepository<IOtp> {
         await this.model.deleteOne({ email, purpose });
     }
 }
-
-export const otpRepository = new OtpRepository();

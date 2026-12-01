@@ -1,10 +1,12 @@
 import type { NextFunction, Request, Response } from "express";
+import { inject, injectable } from "tsyringe";
 import { env } from "../config/env.js";
 import { ACCESS_COOKIE } from "../config/constants.js";
 import { AppError } from "../errors/app.error.js";
 import { verifyToken } from "../../pkg/utils/token.js";
-import { sessionRepository } from "../../modules/auth/repository/session.repository.js";
-import { userRepository } from "../../modules/user/repository/user.repository.js";
+import type { SessionRepository } from "../../modules/auth/repository/session.repository.js";
+import type { UserRepository } from "../../modules/user/repository/user.repository.js";
+import { TOKENS } from "../di/tokens.js";
 
 export interface AuthUser {
     userId: string;
@@ -48,57 +50,65 @@ const decodeAccessToken = (token: string): { sub: string; sid: string } => {
     return { sub: payload.sub, sid: payload.sid };
 };
 
-const resolveUser = async (token: string): Promise<AuthUser> => {
-    const { sub, sid } = decodeAccessToken(token);
+@injectable()
+export class AuthGuard {
+    constructor(
+        @inject(TOKENS.repositories.Session) private readonly sessions: SessionRepository,
+        @inject(TOKENS.repositories.User) private readonly users: UserRepository
+    ) {}
 
-    const [sessionActive, user] = await Promise.all([
-        sessionRepository.isActive(sid, sub),
-        userRepository.findActiveById(sub),
-    ]);
+    private async resolveUser(token: string): Promise<AuthUser> {
+        const { sub, sid } = decodeAccessToken(token);
 
-    if (!sessionActive) {
-        throw new AppError("Your session has ended. Please log in again", 401, { code: "SESSION_REVOKED" });
+        const [sessionActive, user] = await Promise.all([
+            this.sessions.isActive(sid, sub),
+            this.users.findActiveById(sub),
+        ]);
+
+        if (!sessionActive) {
+            throw new AppError("Your session has ended. Please log in again", 401, { code: "SESSION_REVOKED" });
+        }
+        if (!user) {
+            throw new AppError("Account not found", 401, { code: "ACCOUNT_NOT_FOUND" });
+        }
+
+        return {
+            userId: String(user._id),
+            sessionId: sid,
+            email: user.email,
+            userName: user.userName,
+        };
     }
-    if (!user) {
-        throw new AppError("Account not found", 401, { code: "ACCOUNT_NOT_FOUND" });
-    }
 
-    return {
-        userId: String(user._id),
-        sessionId: sid,
-        email: user.email,
-        userName: user.userName,
+    required = async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
+        const token = extractAccessToken(req);
+        if (!token) {
+            next(new AppError("Authentication required", 401, { code: "NO_TOKEN" }));
+            return;
+        }
+
+        try {
+            req.user = await this.resolveUser(token);
+            next();
+        } catch (error) {
+            next(error);
+        }
     };
-};
 
-export async function authGuard(req: Request, _res: Response, next: NextFunction): Promise<void> {
-    const token = extractAccessToken(req);
-    if (!token) {
-        next(new AppError("Authentication required", 401, { code: "NO_TOKEN" }));
-        return;
-    }
+    optional = async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
+        const token = extractAccessToken(req);
+        if (!token) {
+            next();
+            return;
+        }
 
-    try {
-        req.user = await resolveUser(token);
-        next();
-    } catch (error) {
-        next(error);
-    }
-}
-
-export async function optionalGuard(req: Request, _res: Response, next: NextFunction): Promise<void> {
-    const token = extractAccessToken(req);
-    if (!token) {
-        next();
-        return;
-    }
-
-    try {
-        req.user = await resolveUser(token);
-        next();
-    } catch (error) {
-        next(error);
-    }
+        try {
+            req.user = await this.resolveUser(token);
+            next();
+        } catch (error) {
+            next(error);
+        }
+    };
 }
 
 export const currentUser = (req: Request): AuthUser => {

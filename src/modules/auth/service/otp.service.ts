@@ -1,18 +1,26 @@
+import { inject, injectable } from "tsyringe";
 import { env } from "../../../lib/config/env.js";
 import { AUTH_LIMITS } from "../../../lib/config/constants.js";
-import { sendEmail } from "../../../lib/email/email.js";
-import { getOtpEmail } from "../../../lib/email/templates/email.templates.js";
+import { TOKENS } from "../../../lib/di/tokens.js";
+import type { EmailService } from "../../../lib/email/email.service.js";
 import { generateOTP } from "../../../lib/utils/otp.js";
 import { hmacHash } from "../../../pkg/utils/hash.js";
 import { addTime } from "../../../pkg/utils/time.js";
 import type { OtpPurpose } from "../enum/enum.js";
 import { invalidCode, otpExpired, otpResendCooldown, tooManyOtpAttempts } from "../errors.js";
 import type { IOtp } from "../model/otp.model.js";
-import { otpRepository } from "../repository/otp.repository.js";
+import type { OtpRepository } from "../repository/otp.repository.js";
+import { getOtpEmail } from "../templates/auth.emails.js";
 
 export type SendOtpResult = { sent: true; expiresInMinutes: number } | { sent: false; retryAfterSeconds: number };
 
-class OtpService {
+@injectable()
+export class OtpService {
+    constructor(
+        @inject(TOKENS.repositories.Otp) private readonly otps: OtpRepository,
+        @inject(TOKENS.utils.Email) private readonly email: EmailService
+    ) {}
+
     private hashCode(email: string, purpose: OtpPurpose, code: string): string {
         return hmacHash(`${email}:${purpose}:${code}`, env.tokens.otpSecret);
     }
@@ -24,7 +32,7 @@ class OtpService {
     }
 
     async send(email: string, purpose: OtpPurpose, options: { skipIfCoolingDown?: boolean } = {}): Promise<SendOtpResult> {
-        const existing = await otpRepository.find(email, purpose);
+        const existing = await this.otps.find(email, purpose);
         const remaining = this.cooldownRemaining(existing);
 
         if (remaining > 0) {
@@ -33,7 +41,7 @@ class OtpService {
         }
 
         const code = generateOTP();
-        await otpRepository.upsert({
+        await this.otps.upsert({
             email,
             purpose,
             codeHash: this.hashCode(email, purpose, code),
@@ -43,9 +51,9 @@ class OtpService {
         const { subject, html } = getOtpEmail(purpose, code);
 
         try {
-            await sendEmail(email, subject, html);
+            await this.email.send(email, subject, html);
         } catch (error) {
-            await otpRepository.remove(email, purpose);
+            await this.otps.remove(email, purpose);
             throw error;
         }
 
@@ -53,7 +61,7 @@ class OtpService {
     }
 
     async verify(email: string, purpose: OtpPurpose, code: string): Promise<void> {
-        const consumed = await otpRepository.consume({
+        const consumed = await this.otps.consume({
             email,
             purpose,
             codeHash: this.hashCode(email, purpose, code),
@@ -61,28 +69,26 @@ class OtpService {
         });
         if (consumed) return;
 
-        const otp = await otpRepository.find(email, purpose);
+        const otp = await this.otps.find(email, purpose);
 
         if (!otp || otp.expiresAt <= new Date()) {
-            if (otp) await otpRepository.remove(email, purpose);
+            if (otp) await this.otps.remove(email, purpose);
             throw otpExpired();
         }
 
         if (otp.attempts >= AUTH_LIMITS.otpMaxAttempts) {
-            await otpRepository.remove(email, purpose);
+            await this.otps.remove(email, purpose);
             throw tooManyOtpAttempts();
         }
 
-        const updated = await otpRepository.incrementAttempts(otp._id);
+        const updated = await this.otps.incrementAttempts(otp._id);
         const attemptsLeft = AUTH_LIMITS.otpMaxAttempts - (updated?.attempts ?? AUTH_LIMITS.otpMaxAttempts);
 
         if (attemptsLeft <= 0) {
-            await otpRepository.remove(email, purpose);
+            await this.otps.remove(email, purpose);
             throw tooManyOtpAttempts();
         }
 
         throw invalidCode(attemptsLeft);
     }
 }
-
-export const otpService = new OtpService();

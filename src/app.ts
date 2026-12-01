@@ -2,12 +2,13 @@ import express, { type Express } from "express";
 import cookieParser from "cookie-parser";
 import cors from "cors";
 import helmet from "helmet";
+import { container as rootContainer, type DependencyContainer } from "tsyringe";
 import { env } from "./lib/config/env.js";
 import { globalErrorHandler, notFoundHandler } from "./lib/errors/error.handler.js";
 import { correlationId } from "./lib/middleware/correlation-id.js";
-import { router } from "./route.js";
+import { buildApiRouter } from "./route.js";
 
-export function createApp(): Express {
+export function createApp(container: DependencyContainer = rootContainer): Express {
     const app = express();
 
     app.set("trust proxy", env.trustProxy ? 1 : false);
@@ -30,7 +31,7 @@ export function createApp(): Express {
         res.status(200).json({ message: "Server is running", success: true, uptime: process.uptime() });
     });
 
-    app.use("/api", router);
+    app.use("/api", buildApiRouter(container));
 
     app.use(notFoundHandler);
     app.use(globalErrorHandler);

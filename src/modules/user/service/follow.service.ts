@@ -1,4 +1,6 @@
 import { Types, type HydratedDocument } from "mongoose";
+import { inject, injectable } from "tsyringe";
+import { TOKENS } from "../../../lib/di/tokens.js";
 import { buildPagination, type Pagination } from "../../../lib/utils/pagination.js";
 import { FollowStatus, RelationshipStatus } from "../enum/enum.js";
 import {
@@ -12,8 +14,9 @@ import {
     userNotFound,
 } from "../errors.js";
 import type { IUser, PublicUser } from "../interface/user.interface.js";
-import { followRepository, type FollowListItem } from "../repository/follow.repository.js";
-import { userRepository } from "../repository/user.repository.js";
+import type { UserMapper } from "../mapper/user.mapper.js";
+import type { FollowListItem, FollowRepository } from "../repository/follow.repository.js";
+import type { UserRepository } from "../repository/user.repository.js";
 
 export interface UserWithRelationship extends PublicUser {
     relationship: RelationshipStatus;
@@ -33,9 +36,16 @@ export const toRelationship = (status: FollowStatus | undefined): RelationshipSt
     return RelationshipStatus.NONE;
 };
 
-class FollowService {
+@injectable()
+export class FollowService {
+    constructor(
+        @inject(TOKENS.repositories.Follow) private readonly follows: FollowRepository,
+        @inject(TOKENS.repositories.User) private readonly users: UserRepository,
+        @inject(TOKENS.utils.UserMapper) private readonly mapper: UserMapper
+    ) {}
+
     async getVisibleUser(userId: string): Promise<HydratedDocument<IUser>> {
-        const user = await userRepository.findActiveById(userId);
+        const user = await this.users.findActiveById(userId);
         if (!user || !user.isVerified) throw userNotFound();
         return user;
     }
@@ -44,13 +54,13 @@ class FollowService {
         if (!target.settings.isPrivate) return true;
         if (!viewerId) return false;
         if (viewerId === String(target._id)) return true;
-        return followRepository.isAcceptedFollower(viewerId, target._id);
+        return this.follows.isAcceptedFollower(viewerId, target._id);
     }
 
     async withRelationships(viewerId: string | undefined, users: PublicUser[]): Promise<UserWithRelationship[]> {
         if (!viewerId) return users.map((user) => ({ ...user, relationship: RelationshipStatus.NONE }));
 
-        const map = await followRepository.relationshipMap(
+        const map = await this.follows.relationshipMap(
             viewerId,
             users.map((user) => user._id)
         );
@@ -70,7 +80,7 @@ class FollowService {
     ): Promise<FollowListResult> {
         const users = await this.withRelationships(
             viewerId,
-            result.items.map((item) => item.user)
+            await this.mapper.toPublicUsers(result.items.map((item) => item.user))
         );
 
         return {
@@ -86,7 +96,7 @@ class FollowService {
         const status = target.settings.isPrivate ? FollowStatus.PENDING : FollowStatus.ACCEPTED;
 
         try {
-            await followRepository.create({
+            await this.follows.create({
                 follower: new Types.ObjectId(userId),
                 following: target._id,
                 status,
@@ -94,14 +104,14 @@ class FollowService {
             });
         } catch (error) {
             if (!isDuplicateKey(error)) throw error;
-            const existing = await followRepository.findRelation(userId, targetId);
+            const existing = await this.follows.findRelation(userId, targetId);
             throw existing?.status === FollowStatus.PENDING ? alreadyRequested() : alreadyFollowing();
         }
 
         if (status === FollowStatus.ACCEPTED) {
             await Promise.all([
-                userRepository.incrementCounters(userId, { followingCount: 1 }),
-                userRepository.incrementCounters(target._id, { followersCount: 1 }),
+                this.users.incrementCounters(userId, { followingCount: 1 }),
+                this.users.incrementCounters(target._id, { followersCount: 1 }),
             ]);
         }
 
@@ -109,13 +119,13 @@ class FollowService {
     }
 
     async unfollow(userId: string, targetId: string): Promise<{ wasRequest: boolean }> {
-        const removed = await followRepository.deleteOne({ follower: userId, following: targetId });
+        const removed = await this.follows.deleteOne({ follower: userId, following: targetId });
         if (!removed) throw notFollowing();
 
         if (removed.status === FollowStatus.ACCEPTED) {
             await Promise.all([
-                userRepository.incrementCounters(userId, { followingCount: -1 }),
-                userRepository.incrementCounters(targetId, { followersCount: -1 }),
+                this.users.incrementCounters(userId, { followingCount: -1 }),
+                this.users.incrementCounters(targetId, { followersCount: -1 }),
             ]);
         }
 
@@ -123,7 +133,7 @@ class FollowService {
     }
 
     async removeFollower(userId: string, followerId: string): Promise<void> {
-        const removed = await followRepository.deleteOne({
+        const removed = await this.follows.deleteOne({
             follower: followerId,
             following: userId,
             status: FollowStatus.ACCEPTED,
@@ -131,26 +141,26 @@ class FollowService {
         if (!removed) throw notAFollower();
 
         await Promise.all([
-            userRepository.incrementCounters(userId, { followersCount: -1 }),
-            userRepository.incrementCounters(followerId, { followingCount: -1 }),
+            this.users.incrementCounters(userId, { followersCount: -1 }),
+            this.users.incrementCounters(followerId, { followingCount: -1 }),
         ]);
     }
 
     async acceptRequest(userId: string, requesterId: string): Promise<void> {
-        const accepted = await followRepository.updateOne(
+        const accepted = await this.follows.updateOne(
             { follower: requesterId, following: userId, status: FollowStatus.PENDING },
             { $set: { status: FollowStatus.ACCEPTED, acceptedAt: new Date() } }
         );
         if (!accepted) throw followRequestNotFound();
 
         await Promise.all([
-            userRepository.incrementCounters(userId, { followersCount: 1 }),
-            userRepository.incrementCounters(requesterId, { followingCount: 1 }),
+            this.users.incrementCounters(userId, { followersCount: 1 }),
+            this.users.incrementCounters(requesterId, { followingCount: 1 }),
         ]);
     }
 
     async declineRequest(userId: string, requesterId: string): Promise<void> {
-        const removed = await followRepository.deleteOne({
+        const removed = await this.follows.deleteOne({
             follower: requesterId,
             following: userId,
             status: FollowStatus.PENDING,
@@ -159,12 +169,12 @@ class FollowService {
     }
 
     async acceptAllPending(userId: string): Promise<number> {
-        const followerIds = await followRepository.acceptAllPending(userId);
+        const followerIds = await this.follows.acceptAllPending(userId);
         if (followerIds.length === 0) return 0;
 
         await Promise.all([
-            userRepository.incrementCounters(userId, { followersCount: followerIds.length }),
-            userRepository.incrementFollowingForMany(followerIds, 1),
+            this.users.incrementCounters(userId, { followersCount: followerIds.length }),
+            this.users.incrementFollowingForMany(followerIds, 1),
         ]);
 
         return followerIds.length;
@@ -178,7 +188,7 @@ class FollowService {
     ): Promise<FollowListResult> {
         const target = await this.getVisibleUser(targetId);
         if (!(await this.canViewConnections(viewerId, target))) throw privateAccount();
-        const result = await followRepository.listFollowers(target._id, page, limit);
+        const result = await this.follows.listFollowers(target._id, page, limit);
         return this.decorateList(viewerId, result, page, limit);
     }
 
@@ -190,19 +200,17 @@ class FollowService {
     ): Promise<FollowListResult> {
         const target = await this.getVisibleUser(targetId);
         if (!(await this.canViewConnections(viewerId, target))) throw privateAccount();
-        const result = await followRepository.listFollowing(target._id, page, limit);
+        const result = await this.follows.listFollowing(target._id, page, limit);
         return this.decorateList(viewerId, result, page, limit);
     }
 
     async listIncomingRequests(userId: string, page: number, limit: number): Promise<FollowListResult> {
-        const result = await followRepository.listIncomingRequests(userId, page, limit);
+        const result = await this.follows.listIncomingRequests(userId, page, limit);
         return this.decorateList(userId, result, page, limit);
     }
 
     async listOutgoingRequests(userId: string, page: number, limit: number): Promise<FollowListResult> {
-        const result = await followRepository.listOutgoingRequests(userId, page, limit);
+        const result = await this.follows.listOutgoingRequests(userId, page, limit);
         return this.decorateList(userId, result, page, limit);
     }
 }
-
-export const followService = new FollowService();

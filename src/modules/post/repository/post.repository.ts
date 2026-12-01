@@ -1,11 +1,13 @@
 import type { HydratedDocument, Types, UpdateQuery } from "mongoose";
+import { injectable } from "tsyringe";
 import { AbstractRepository } from "../../../lib/db/abstract.repository.js";
 import { skipFor } from "../../../lib/utils/pagination.js";
 import { Post, type IPost } from "../model/post.model.js";
 
 type Id = Types.ObjectId | string;
 
-class PostRepository extends AbstractRepository<IPost> {
+@injectable()
+export class PostRepository extends AbstractRepository<IPost> {
     constructor() {
         super(Post);
     }
@@ -44,5 +46,3 @@ class PostRepository extends AbstractRepository<IPost> {
         await this.model.updateOne(filter, { $inc: { commentsCount: delta } });
     }
 }
-
-export const postRepository = new PostRepository();

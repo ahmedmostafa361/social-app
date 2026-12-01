@@ -1,15 +1,16 @@
 import { Types, type HydratedDocument } from "mongoose";
+import { injectable } from "tsyringe";
 import { AbstractRepository } from "../../../lib/db/abstract.repository.js";
 import { skipFor } from "../../../lib/utils/pagination.js";
 import { FollowStatus } from "../enum/enum.js";
-import type { IFollow, PublicUser } from "../interface/user.interface.js";
+import type { IFollow, PublicUserRow } from "../interface/user.interface.js";
 import { Follow } from "../model/follow.model.js";
-import { PUBLIC_USER_FIELDS, toPublicUser } from "./user.repository.js";
+import { PUBLIC_USER_FIELDS } from "./user.repository.js";
 
 type UserId = Types.ObjectId | string;
 
 export interface FollowListItem {
-    user: PublicUser;
+    user: PublicUserRow;
     since: Date;
 }
 
@@ -17,13 +18,14 @@ interface PopulatedFollow {
     _id: Types.ObjectId;
     createdAt: Date;
     acceptedAt?: Date;
-    follower?: Parameters<typeof toPublicUser>[0] | null;
-    following?: Parameters<typeof toPublicUser>[0] | null;
+    follower?: PublicUserRow | null;
+    following?: PublicUserRow | null;
 }
 
 const toObjectId = (id: UserId): Types.ObjectId => (typeof id === "string" ? new Types.ObjectId(id) : id);
 
-class FollowRepository extends AbstractRepository<IFollow> {
+@injectable()
+export class FollowRepository extends AbstractRepository<IFollow> {
     constructor() {
         super(Follow);
     }
@@ -57,14 +59,10 @@ class FollowRepository extends AbstractRepository<IFollow> {
             this.model.countDocuments(filter),
         ]);
 
-        const items = await Promise.all(
-            rows.flatMap((row) => {
-                const user = row[side];
-                return user
-                    ? [toPublicUser(user).then((item) => ({ user: item, since: row.acceptedAt ?? row.createdAt }))]
-                    : [];
-            })
-        );
+        const items = rows.flatMap((row) => {
+            const user = row[side];
+            return user ? [{ user, since: row.acceptedAt ?? row.createdAt }] : [];
+        });
 
         return { items, total };
     }
@@ -150,5 +148,3 @@ class FollowRepository extends AbstractRepository<IFollow> {
         ]);
     }
 }
-
-export const followRepository = new FollowRepository();

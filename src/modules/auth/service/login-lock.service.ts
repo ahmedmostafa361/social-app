@@ -1,9 +1,11 @@
-import { cacheProvider } from "../../../lib/cache/cache.js";
+import { inject, injectable } from "tsyringe";
 import { AUTH_LIMITS } from "../../../lib/config/constants.js";
-import { sendEmailInBackground } from "../../../lib/email/email.js";
-import { getAccountLockedEmail } from "../../../lib/email/templates/email.templates.js";
+import { TOKENS } from "../../../lib/di/tokens.js";
+import type { EmailService } from "../../../lib/email/email.service.js";
+import type { ICacheProvider } from "../../../pkg/cache/cache.interface.js";
 import { logger } from "../../../pkg/logger/logger.js";
 import { toSeconds } from "../../../pkg/utils/time.js";
+import { getAccountLockedEmail } from "../templates/auth.emails.js";
 
 interface LockableUser {
     _id: unknown;
@@ -20,15 +22,21 @@ const lockKey = (userId: string) => `auth:login-lock:${userId}`;
 const warn = (action: string, error: unknown) =>
     logger.warn(`Login lock ${action} failed`, { error: error instanceof Error ? error.message : String(error) });
 
-class LoginLockService {
+@injectable()
+export class LoginLockService {
     private readonly lockSeconds = toSeconds(AUTH_LIMITS.lockMinutes, "minutes");
 
+    constructor(
+        @inject(TOKENS.providers.Cache) private readonly cache: ICacheProvider,
+        @inject(TOKENS.utils.Email) private readonly email: EmailService
+    ) {}
+
     async getLockRemainingSeconds(userId: string): Promise<number> {
-        if (!cacheProvider.isReady()) return 0;
+        if (!this.cache.isReady()) return 0;
         try {
-            const ttl = await cacheProvider.ttl(lockKey(userId));
+            const ttl = await this.cache.ttl(lockKey(userId));
             if (ttl === -1) {
-                await cacheProvider.expire(lockKey(userId), this.lockSeconds);
+                await this.cache.expire(lockKey(userId), this.lockSeconds);
                 return this.lockSeconds;
             }
             return ttl > 0 ? ttl : 0;
@@ -40,23 +48,23 @@ class LoginLockService {
 
     async registerFailure(user: LockableUser): Promise<FailedLoginResult> {
         const userId = String(user._id);
-        if (!cacheProvider.isReady()) return { locked: false, attemptsLeft: AUTH_LIMITS.maxFailedLogins };
+        if (!this.cache.isReady()) return { locked: false, attemptsLeft: AUTH_LIMITS.maxFailedLogins };
         try {
-            const attempts = await cacheProvider.increment(failuresKey(userId));
+            const attempts = await this.cache.increment(failuresKey(userId));
             if (attempts === 1) {
-                await cacheProvider.expire(
+                await this.cache.expire(
                     failuresKey(userId),
                     toSeconds(AUTH_LIMITS.failedLoginsWindowHours, "hours")
                 );
             }
 
             if (attempts >= AUTH_LIMITS.maxFailedLogins) {
-                await cacheProvider.set(lockKey(userId), "1", this.lockSeconds);
-                await cacheProvider.del(failuresKey(userId));
+                await this.cache.set(lockKey(userId), "1", this.lockSeconds);
+                await this.cache.del(failuresKey(userId));
 
                 if (user.settings?.emailNotifications !== false) {
                     const { subject, html } = getAccountLockedEmail(user.userName, AUTH_LIMITS.lockMinutes);
-                    sendEmailInBackground(user.email, subject, html);
+                    this.email.sendInBackground(user.email, subject, html);
                 }
 
                 return { locked: true, retryAfterSeconds: this.lockSeconds };
@@ -70,13 +78,11 @@ class LoginLockService {
     }
 
     async clear(userId: string): Promise<void> {
-        if (!cacheProvider.isReady()) return;
+        if (!this.cache.isReady()) return;
         try {
-            await cacheProvider.del(failuresKey(userId), lockKey(userId));
+            await this.cache.del(failuresKey(userId), lockKey(userId));
         } catch (error) {
             warn("clear", error);
         }
     }
 }
-
-export const loginLockService = new LoginLockService();

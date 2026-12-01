@@ -1,8 +1,8 @@
 import type { HydratedDocument, Types } from "mongoose";
-import { fileUrl } from "../../../lib/cloud/init.js";
+import { injectable } from "tsyringe";
 import { AbstractRepository } from "../../../lib/db/abstract.repository.js";
 import { skipFor } from "../../../lib/utils/pagination.js";
-import type { IUser, PublicUser, UserJSON } from "../interface/user.interface.js";
+import type { IUser, PublicUserRow } from "../interface/user.interface.js";
 import { User } from "../model/user.model.js";
 
 export const PUBLIC_USER_FIELDS = "userName bio profilePicture settings.isPrivate followersCount followingCount";
@@ -11,34 +11,8 @@ const MAX_PUSH_TOKENS = 10;
 
 type UserId = Types.ObjectId | string;
 
-interface PublicUserRow {
-    _id: Types.ObjectId;
-    userName: string;
-    bio?: string;
-    profilePicture?: string | null;
-    settings?: { isPrivate?: boolean };
-    followersCount?: number;
-    followingCount?: number;
-}
-
-export const toPublicUser = async (user: PublicUserRow): Promise<PublicUser> => ({
-    _id: user._id,
-    userName: user.userName,
-    bio: user.bio ?? "",
-    profilePicture: await fileUrl(user.profilePicture),
-    isPrivate: user.settings?.isPrivate === true,
-    followersCount: user.followersCount ?? 0,
-    followingCount: user.followingCount ?? 0,
-});
-
-export const toPublicUsers = (users: PublicUserRow[]): Promise<PublicUser[]> => Promise.all(users.map(toPublicUser));
-
-export const toUserJSON = async (user: HydratedDocument<IUser>): Promise<UserJSON> => {
-    const json = user.toJSON() as unknown as UserJSON;
-    return { ...json, profilePicture: await fileUrl(user.profilePicture) };
-};
-
-class UserRepository extends AbstractRepository<IUser> {
+@injectable()
+export class UserRepository extends AbstractRepository<IUser> {
     constructor() {
         super(User);
     }
@@ -80,7 +54,7 @@ class UserRepository extends AbstractRepository<IUser> {
         excludeIds: UserId[];
         page: number;
         limit: number;
-    }): Promise<{ users: PublicUser[]; total: number }> {
+    }): Promise<{ users: PublicUserRow[]; total: number }> {
         const filter = {
             isDeleted: false,
             isVerified: true,
@@ -99,25 +73,23 @@ class UserRepository extends AbstractRepository<IUser> {
             this.model.countDocuments(filter),
         ]);
 
-        return { users: await toPublicUsers(users), total };
+        return { users, total };
     }
 
-    async findPopular(excludeIds: UserId[], limit: number): Promise<PublicUser[]> {
-        const users = await this.model
+    async findPopular(excludeIds: UserId[], limit: number): Promise<PublicUserRow[]> {
+        return this.model
             .find({ isDeleted: false, isVerified: true, _id: { $nin: excludeIds } })
             .select(PUBLIC_USER_FIELDS)
             .sort({ followersCount: -1, createdAt: -1 })
             .limit(limit)
             .lean<PublicUserRow[]>();
-        return toPublicUsers(users);
     }
 
-    async findPublicByIds(ids: Types.ObjectId[]): Promise<PublicUser[]> {
-        const users = await this.model
+    async findPublicByIds(ids: Types.ObjectId[]): Promise<PublicUserRow[]> {
+        return this.model
             .find({ _id: { $in: ids }, isDeleted: false, isVerified: true })
             .select(PUBLIC_USER_FIELDS)
             .lean<PublicUserRow[]>();
-        return toPublicUsers(users);
     }
 
     async getPushTokens(id: UserId): Promise<string[]> {
@@ -149,5 +121,3 @@ class UserRepository extends AbstractRepository<IUser> {
         );
     }
 }
-
-export const userRepository = new UserRepository();

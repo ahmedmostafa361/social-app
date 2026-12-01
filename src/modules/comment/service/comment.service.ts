@@ -1,14 +1,17 @@
 import { Types, type HydratedDocument } from "mongoose";
-import { deleteFilesInBackground } from "../../../lib/cloud/init.js";
+import { inject, injectable } from "tsyringe";
+import { TOKENS } from "../../../lib/di/tokens.js";
 import { badRequest } from "../../../lib/errors/app.error.js";
 import type { AuthUser } from "../../../lib/middleware/auth.guard.js";
-import { storeFiles, toAttachmentView, type AttachmentView } from "../../../lib/media/media.js";
-import { notifyUserInBackground } from "../../../lib/notification/notification.js";
+import type { AttachmentView } from "../../../lib/media/media.js";
+import type { MediaService } from "../../../lib/media/media.service.js";
 import { buildPagination, type Pagination } from "../../../lib/utils/pagination.js";
-import { postRepository } from "../../post/repository/post.repository.js";
-import { postService } from "../../post/service/post.service.js";
+import type { PushService } from "../../notification/service/push.service.js";
+import type { PostRepository } from "../../post/repository/post.repository.js";
+import type { PostService } from "../../post/service/post.service.js";
 import type { PublicUser } from "../../user/interface/user.interface.js";
-import { userRepository } from "../../user/repository/user.repository.js";
+import type { UserMapper } from "../../user/mapper/user.mapper.js";
+import type { UserRepository } from "../../user/repository/user.repository.js";
 import type { CreateCommentDto, ListCommentsDto, UpdateCommentDto } from "../dto/comment.dto.js";
 import {
     cannotDeleteComment,
@@ -18,7 +21,7 @@ import {
     notCommentOwner,
 } from "../errors.js";
 import type { IComment } from "../model/comment.model.js";
-import { commentRepository } from "../repository/comment.repository.js";
+import type { CommentRepository } from "../repository/comment.repository.js";
 
 export interface CommentView {
     _id: Types.ObjectId;
@@ -43,7 +46,18 @@ const sameId = (left: Types.ObjectId | string, right: Types.ObjectId | string | 
 const preview = (content: string): string =>
     content.length > PREVIEW_LENGTH ? `${content.slice(0, PREVIEW_LENGTH - 1)}…` : content;
 
-class CommentService {
+@injectable()
+export class CommentService {
+    constructor(
+        @inject(TOKENS.repositories.Comment) private readonly comments: CommentRepository,
+        @inject(TOKENS.repositories.Post) private readonly posts: PostRepository,
+        @inject(TOKENS.repositories.User) private readonly users: UserRepository,
+        @inject(TOKENS.services.Post) private readonly postService: PostService,
+        @inject(TOKENS.services.Push) private readonly push: PushService,
+        @inject(TOKENS.utils.Media) private readonly media: MediaService,
+        @inject(TOKENS.utils.UserMapper) private readonly mapper: UserMapper
+    ) {}
+
     private async toView(
         comment: HydratedDocument<IComment>,
         author: PublicUser | null,
@@ -55,7 +69,7 @@ class CommentService {
             _id: comment._id,
             postId: comment.postId,
             content: comment.content,
-            attachment: comment.attachment ? await toAttachmentView(comment.attachment) : null,
+            attachment: comment.attachment ? await this.media.toAttachmentView(comment.attachment) : null,
             author,
             isOwner,
             canDelete: isOwner || sameId(postOwnerId, viewerId),
@@ -68,7 +82,7 @@ class CommentService {
 
     private async authorsById(ids: Types.ObjectId[]): Promise<Map<string, PublicUser>> {
         const unique = [...new Map(ids.map((id) => [String(id), id])).values()];
-        const users = await userRepository.findPublicByIds(unique);
+        const users = await this.mapper.toPublicUsers(await this.users.findPublicByIds(unique));
         return new Map(users.map((user) => [String(user._id), user]));
     }
 
@@ -84,10 +98,10 @@ class CommentService {
     ): Promise<CommentView> {
         if (!data.content && !file) throw emptyComment();
 
-        const { post, isOwner } = await postService.getViewablePost(actor.userId, postId);
+        const { post, isOwner } = await this.postService.getViewablePost(actor.userId, postId);
         if (!post.allowsComments && !isOwner) throw commentsDisabled();
 
-        const [attachment] = await storeFiles(file ? [file] : [], {
+        const [attachment] = await this.media.storeFiles(file ? [file] : [], {
             userId: actor.userId,
             folder: "comments",
             kinds: IMAGE_ONLY,
@@ -95,21 +109,21 @@ class CommentService {
 
         let comment: HydratedDocument<IComment>;
         try {
-            comment = await commentRepository.create({
+            comment = await this.comments.create({
                 postId: post._id,
                 userId: new Types.ObjectId(actor.userId),
                 content: data.content,
                 ...(attachment ? { attachment: attachment as IComment["attachment"] } : {}),
             });
         } catch (error) {
-            deleteFilesInBackground([attachment?.key]);
+            this.media.deleteFilesInBackground([attachment?.key]);
             throw error;
         }
 
-        await postRepository.incrementComments(post._id, 1);
+        await this.posts.incrementComments(post._id, 1);
 
         if (!isOwner) {
-            notifyUserInBackground(String(post.userId), {
+            this.push.notifyUserInBackground(String(post.userId), {
                 title: "New comment",
                 body: `${actor.userName} commented on your post${comment.content ? `: ${preview(comment.content)}` : ""}`,
                 data: { type: "comment", postId: String(post._id), commentId: String(comment._id) },
@@ -124,8 +138,8 @@ class CommentService {
         postId: string,
         { page, limit, sort }: ListCommentsDto
     ): Promise<{ comments: CommentView[]; pagination: Pagination }> {
-        const { post } = await postService.getViewablePost(viewerId, postId);
-        const { comments, total } = await commentRepository.listByPost(post._id, page, limit, sort);
+        const { post } = await this.postService.getViewablePost(viewerId, postId);
+        const { comments, total } = await this.comments.listByPost(post._id, page, limit, sort);
         const authors = await this.authorsById(comments.map((comment) => comment.userId));
 
         return {
@@ -139,10 +153,10 @@ class CommentService {
     }
 
     async getById(viewerId: string | undefined, commentId: string): Promise<CommentView> {
-        const comment = await commentRepository.findActive(commentId);
+        const comment = await this.comments.findActive(commentId);
         if (!comment) throw commentNotFound();
 
-        const { post } = await postService.getViewablePost(viewerId, String(comment.postId));
+        const { post } = await this.postService.getViewablePost(viewerId, String(comment.postId));
         return this.toView(comment, await this.authorOf(comment.userId), viewerId, post.userId);
     }
 
@@ -156,17 +170,17 @@ class CommentService {
             throw badRequest("Send at least one field or file to update", "NOTHING_TO_UPDATE");
         }
 
-        const comment = await commentRepository.findActive(commentId);
+        const comment = await this.comments.findActive(commentId);
         if (!comment) throw commentNotFound();
 
-        const { post } = await postService.getViewablePost(userId, String(comment.postId));
+        const { post } = await this.postService.getViewablePost(userId, String(comment.postId));
         if (!sameId(comment.userId, userId)) throw notCommentOwner();
 
         const content = data.content ?? comment.content;
         const keepsAttachment = Boolean(comment.attachment) && !data.removeAttachment && !file;
         if (!content && !keepsAttachment && !file) throw emptyComment();
 
-        const [attachment] = await storeFiles(file ? [file] : [], { userId, folder: "comments", kinds: IMAGE_ONLY });
+        const [attachment] = await this.media.storeFiles(file ? [file] : [], { userId, folder: "comments", kinds: IMAGE_ONLY });
         const replacedKey = comment.attachment && (file || data.removeAttachment) ? comment.attachment.key : undefined;
 
         const $set: Record<string, unknown> = { content };
@@ -176,36 +190,34 @@ class CommentService {
 
         let updated: HydratedDocument<IComment> | null;
         try {
-            updated = await commentRepository.updateOne({ _id: comment._id, userId, isDeleted: false }, update);
+            updated = await this.comments.updateOne({ _id: comment._id, userId, isDeleted: false }, update);
         } catch (error) {
-            deleteFilesInBackground([attachment?.key]);
+            this.media.deleteFilesInBackground([attachment?.key]);
             throw error;
         }
 
         if (!updated) {
-            deleteFilesInBackground([attachment?.key]);
+            this.media.deleteFilesInBackground([attachment?.key]);
             throw commentNotFound();
         }
 
-        deleteFilesInBackground([replacedKey]);
+        this.media.deleteFilesInBackground([replacedKey]);
         return this.toView(updated, await this.authorOf(updated.userId), userId, post.userId);
     }
 
     async delete(userId: string, commentId: string): Promise<void> {
-        const comment = await commentRepository.findActive(commentId);
+        const comment = await this.comments.findActive(commentId);
         if (!comment) throw commentNotFound();
 
-        const post = await postRepository.findActive(comment.postId);
+        const post = await this.posts.findActive(comment.postId);
         if (!post) throw commentNotFound();
 
         if (!sameId(comment.userId, userId) && !sameId(post.userId, userId)) throw cannotDeleteComment();
 
-        const deleted = await commentRepository.softDelete(comment._id);
+        const deleted = await this.comments.softDelete(comment._id);
         if (!deleted) throw commentNotFound();
 
-        await postRepository.incrementComments(post._id, -1);
-        deleteFilesInBackground([deleted.attachment?.key]);
+        await this.posts.incrementComments(post._id, -1);
+        this.media.deleteFilesInBackground([deleted.attachment?.key]);
     }
 }
-
-export const commentService = new CommentService();

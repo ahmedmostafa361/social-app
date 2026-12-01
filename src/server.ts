@@ -1,12 +1,19 @@
+import "reflect-metadata";
 import http from "node:http";
+import { container } from "tsyringe";
 import { createApp } from "./app.js";
 import { env } from "./lib/config/env.js";
-import { cacheProvider } from "./lib/cache/cache.js";
 import { connectDB, disconnectDB } from "./lib/db/connection.js";
-import { logNotificationStatus } from "./lib/notification/notification.js";
+import { registerDependencies } from "./lib/di/container.js";
+import { TOKENS } from "./lib/di/tokens.js";
+import type { PushService } from "./modules/notification/service/push.service.js";
+import type { ICacheProvider } from "./pkg/cache/cache.interface.js";
 import { logger } from "./pkg/logger/logger.js";
 
-const server = http.createServer(createApp());
+registerDependencies(container);
+
+const cacheProvider = container.resolve<ICacheProvider>(TOKENS.providers.Cache);
+const server = http.createServer(createApp(container));
 
 let shuttingDown = false;
 
@@ -24,7 +31,7 @@ function shutdown(signal: string, exitCode = 0): void {
 
 async function start(): Promise<void> {
     await Promise.all([connectDB(), cacheProvider.connect()]);
-    logNotificationStatus();
+    container.resolve<PushService>(TOKENS.services.Push).logStatus();
     server.listen(env.port, () => {
         logger.info(`Server running on port ${env.port}`, { env: env.nodeEnv });
     });

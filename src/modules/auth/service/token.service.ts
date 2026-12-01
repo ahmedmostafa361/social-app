@@ -1,13 +1,15 @@
 import { Types } from "mongoose";
+import { inject, injectable } from "tsyringe";
 import { env } from "../../../lib/config/env.js";
+import { TOKENS } from "../../../lib/di/tokens.js";
 import type { RequestMeta } from "../../../lib/utils/request-meta.js";
 import { logger } from "../../../pkg/logger/logger.js";
 import { safeEqual, sha256 } from "../../../pkg/utils/hash.js";
 import { addTime } from "../../../pkg/utils/time.js";
 import { generateRandomToken, generateToken } from "../../../pkg/utils/token.js";
-import { userRepository } from "../../user/repository/user.repository.js";
+import type { UserRepository } from "../../user/repository/user.repository.js";
 import { invalidRefreshToken } from "../errors.js";
-import { sessionRepository } from "../repository/session.repository.js";
+import type { SessionRepository } from "../repository/session.repository.js";
 
 export interface AuthTokens {
     accessToken: string;
@@ -19,7 +21,13 @@ export interface AuthTokens {
 
 const SESSION_ID_PATTERN = /^[0-9a-f]{24}$/i;
 
-class TokenService {
+@injectable()
+export class TokenService {
+    constructor(
+        @inject(TOKENS.repositories.Session) private readonly sessions: SessionRepository,
+        @inject(TOKENS.repositories.User) private readonly users: UserRepository
+    ) {}
+
     private get accessTtlSeconds(): number {
         return env.tokens.accessExpiresMinutes * 60;
     }
@@ -48,7 +56,7 @@ class TokenService {
         const secret = generateRandomToken();
         const expiresAt = addTime(env.tokens.refreshExpiresDays, "days");
 
-        await sessionRepository.create({
+        await this.sessions.create({
             _id: sessionId,
             user: userId,
             refreshTokenHash: sha256(secret),
@@ -65,12 +73,12 @@ class TokenService {
         const [sessionId, secret] = String(refreshToken ?? "").split(".");
         if (!sessionId || !secret || !SESSION_ID_PATTERN.test(sessionId)) throw invalidRefreshToken();
 
-        const session = await sessionRepository.findActive(sessionId);
+        const session = await this.sessions.findActive(sessionId);
         if (!session) throw invalidRefreshToken();
 
         const currentHash = sha256(secret);
         if (!safeEqual(currentHash, session.refreshTokenHash)) {
-            await sessionRepository.deleteOne({ _id: session._id });
+            await this.sessions.deleteOne({ _id: session._id });
             logger.warn("Refresh token reuse detected, session revoked", {
                 sessionId,
                 userId: String(session.user),
@@ -78,16 +86,16 @@ class TokenService {
             throw invalidRefreshToken();
         }
 
-        const user = await userRepository.findActiveById(session.user);
+        const user = await this.users.findActiveById(session.user);
         if (!user) {
-            await sessionRepository.deleteOne({ _id: session._id });
+            await this.sessions.deleteOne({ _id: session._id });
             throw invalidRefreshToken();
         }
 
         const newSecret = generateRandomToken();
         const expiresAt = addTime(env.tokens.refreshExpiresDays, "days");
 
-        const rotated = await sessionRepository.rotate(sessionId, currentHash, {
+        const rotated = await this.sessions.rotate(sessionId, currentHash, {
             refreshTokenHash: sha256(newSecret),
             expiresAt,
             ip: meta.ip,
@@ -98,5 +106,3 @@ class TokenService {
         return this.buildTokens(user._id, sessionId, newSecret, expiresAt);
     }
 }
-
-export const tokenService = new TokenService();

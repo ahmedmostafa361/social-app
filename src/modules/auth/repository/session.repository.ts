@@ -1,4 +1,5 @@
 import type { HydratedDocument, Types } from "mongoose";
+import { injectable } from "tsyringe";
 import { AbstractRepository } from "../../../lib/db/abstract.repository.js";
 import { Session, type ISession } from "../model/session.model.js";
 
@@ -13,7 +14,8 @@ export interface SessionView {
     expiresAt: Date;
 }
 
-class SessionRepository extends AbstractRepository<ISession> {
+@injectable()
+export class SessionRepository extends AbstractRepository<ISession> {
     constructor() {
         super(Session);
     }
@@ -53,5 +55,3 @@ class SessionRepository extends AbstractRepository<ISession> {
             .lean<SessionView[]>();
     }
 }
-
-export const sessionRepository = new SessionRepository();

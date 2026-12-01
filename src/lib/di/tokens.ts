@@ -1,0 +1,43 @@
+export const TOKENS = {
+    providers: {
+        Cloud: Symbol("providers.Cloud"),
+        Cache: Symbol("providers.Cache"),
+        Mail: Symbol("providers.Mail"),
+        Notification: Symbol("providers.Notification"),
+        GoogleVerifier: Symbol("providers.GoogleVerifier"),
+    },
+    repositories: {
+        User: Symbol("repositories.User"),
+        Follow: Symbol("repositories.Follow"),
+        Session: Symbol("repositories.Session"),
+        Otp: Symbol("repositories.Otp"),
+        Post: Symbol("repositories.Post"),
+        Comment: Symbol("repositories.Comment"),
+    },
+    services: {
+        Auth: Symbol("services.Auth"),
+        Token: Symbol("services.Token"),
+        Otp: Symbol("services.Otp"),
+        LoginLock: Symbol("services.LoginLock"),
+        User: Symbol("services.User"),
+        Follow: Symbol("services.Follow"),
+        ProfilePicture: Symbol("services.ProfilePicture"),
+        Post: Symbol("services.Post"),
+        Comment: Symbol("services.Comment"),
+        Push: Symbol("services.Push"),
+    },
+    controllers: {
+        Auth: Symbol("controllers.Auth"),
+        User: Symbol("controllers.User"),
+        Post: Symbol("controllers.Post"),
+        Comment: Symbol("controllers.Comment"),
+    },
+    utils: {
+        Background: Symbol("utils.Background"),
+        Email: Symbol("utils.Email"),
+        Media: Symbol("utils.Media"),
+        UserMapper: Symbol("utils.UserMapper"),
+        AuthGuard: Symbol("utils.AuthGuard"),
+        RateLimiter: Symbol("utils.RateLimiter"),
+    },
+} as const;
