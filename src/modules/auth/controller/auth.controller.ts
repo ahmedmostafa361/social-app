@@ -5,7 +5,7 @@ import { REFRESH_COOKIE } from "../../../lib/config/constants.js";
 import { TOKENS } from "../../../lib/di/tokens.js";
 import { currentUser } from "../../../lib/middleware/auth.guard.js";
 import { requestMeta } from "../../../lib/utils/request-meta.js";
-import { validate } from "../../../lib/validation/validation.js";
+import { input } from "../../../lib/validation/validate.middleware.js";
 import {
     emailOnlySchema,
     googleLoginSchema,
@@ -15,7 +15,7 @@ import {
     resetPasswordSchema,
     sessionParamsSchema,
     verifyAccountSchema,
-} from "../dto/dto.js";
+} from "../dto/auth.dto.js";
 import type { AuthService, LoginResult } from "../service/auth.service.js";
 
 const readRefreshCookie = (req: Request): string | undefined => {
@@ -38,7 +38,7 @@ export class AuthController {
     }
 
     register = async (req: Request, res: Response): Promise<void> => {
-        const data = validate(registerSchema, req.body);
+        const data = input(req, "body", registerSchema);
         const { user, emailSent } = await this.auth.register(data);
         res.status(201).json({
             message: emailSent
@@ -50,13 +50,13 @@ export class AuthController {
     };
 
     verifyAccount = async (req: Request, res: Response): Promise<void> => {
-        const data = validate(verifyAccountSchema, req.body);
+        const data = input(req, "body", verifyAccountSchema);
         const user = await this.auth.verifyAccount(data);
         res.status(200).json({ message: "Email verified successfully. You can log in now", success: true, data: user });
     };
 
     resendVerification = async (req: Request, res: Response): Promise<void> => {
-        const { email } = validate(emailOnlySchema, req.body);
+        const { email } = input(req, "body", emailOnlySchema);
         await this.auth.resendVerification(email);
         res.status(200).json({
             message: "If an unverified account matches this email, we sent it a new code",
@@ -65,26 +65,26 @@ export class AuthController {
     };
 
     login = async (req: Request, res: Response): Promise<void> => {
-        const data = validate(loginSchema, req.body);
+        const data = input(req, "body", loginSchema);
         const result = await this.auth.login(data, requestMeta(req));
         this.sendLogin(res, result);
     };
 
     loginWithGoogle = async (req: Request, res: Response): Promise<void> => {
-        const { idToken } = validate(googleLoginSchema, req.body);
+        const { idToken } = input(req, "body", googleLoginSchema);
         const { isNewUser, ...result } = await this.auth.loginWithGoogle(idToken, requestMeta(req));
         this.sendLogin(res, result, { isNewUser });
     };
 
     refreshToken = async (req: Request, res: Response): Promise<void> => {
-        const body = validate(refreshTokenSchema, req.body);
+        const body = input(req, "body", refreshTokenSchema);
         const tokens = await this.auth.refresh(body.refreshToken ?? readRefreshCookie(req), requestMeta(req));
         setAuthCookies(res, tokens);
         res.status(200).json({ message: "Tokens refreshed", success: true, data: tokens });
     };
 
     forgotPassword = async (req: Request, res: Response): Promise<void> => {
-        const { email } = validate(emailOnlySchema, req.body);
+        const { email } = input(req, "body", emailOnlySchema);
         await this.auth.forgotPassword(email);
         res.status(200).json({
             message: "If an account matches this email, we sent it a password reset code",
@@ -93,7 +93,7 @@ export class AuthController {
     };
 
     resetPassword = async (req: Request, res: Response): Promise<void> => {
-        const data = validate(resetPasswordSchema, req.body);
+        const data = input(req, "body", resetPasswordSchema);
         await this.auth.resetPassword(data);
         clearAuthCookies(res);
         res.status(200).json({
@@ -122,7 +122,7 @@ export class AuthController {
 
     revokeSession = async (req: Request, res: Response): Promise<void> => {
         const user = currentUser(req);
-        const { sessionId } = validate(sessionParamsSchema, req.params);
+        const { sessionId } = input(req, "params", sessionParamsSchema);
         await this.auth.revokeSession(user.userId, sessionId);
         if (sessionId === user.sessionId) clearAuthCookies(res);
         res.status(200).json({ message: "Session revoked", success: true });

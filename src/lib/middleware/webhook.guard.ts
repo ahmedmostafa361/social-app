@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import { env } from "../config/env.js";
 import { AppError } from "../errors/app.error.js";
+import { notFoundHandler } from "../errors/error.handler.js";
 import { safeEqual } from "../../pkg/utils/hash.js";
 
 export const WEBHOOK_SECRET_HEADER = "x-webhook-secret";
@@ -8,11 +9,7 @@ export const WEBHOOK_SECRET_HEADER = "x-webhook-secret";
 export function uploadWebhookGuard(req: Request, res: Response, next: NextFunction): void {
     const secret = env.uploadWebhookSecret;
     if (!secret) {
-        res.status(404).json({
-            message: `Route ${req.method} ${req.originalUrl} not found`,
-            success: false,
-            code: "ROUTE_NOT_FOUND",
-        });
+        notFoundHandler(req, res);
         return;
     }
 

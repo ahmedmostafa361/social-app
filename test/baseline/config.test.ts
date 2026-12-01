@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import type { ICacheProvider } from "../../src/pkg/cache/cache.interface.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const original = { ...process.env };
@@ -43,12 +44,22 @@ describe("config: REDIS_KEY_PREFIX", () => {
 
     it("the cache provider is built with the configured prefix", async () => {
         withEnv({ REDIS_KEY_PREFIX: "social-test:custom:" });
-        const { cacheProvider } = await import("../../src/lib/cache/cache.js");
+        vi.doMock("../../src/pkg/cache/redis.js", async () => {
+            const { FakeCacheProvider } = await import("../fakes/fake-cache.provider.js");
+            return { RedisCacheProvider: FakeCacheProvider };
+        });
         const { fakeCache } = await import("../fakes/fake-cache.provider.js");
+        const { registerDependencies } = await import("../../src/lib/di/container.js");
+        const { TOKENS } = await import("../../src/lib/di/tokens.js");
+        const { container } = await import("tsyringe");
+        const cacheProvider = registerDependencies(container.createChildContainer()).resolve<ICacheProvider>(
+            TOKENS.providers.Cache
+        );
 
         await cacheProvider.set("some:key", "v");
 
         expect(fakeCache.rawKeys()).toEqual(["social-test:custom:some:key"]);
+        vi.doUnmock("../../src/pkg/cache/redis.js");
     });
 });
 

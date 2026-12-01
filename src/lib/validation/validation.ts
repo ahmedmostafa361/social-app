@@ -1,17 +1,12 @@
 import { z } from "zod";
 import { AppError } from "../errors/app.error.js";
 
-export const validate = <TSchema extends z.ZodType>(schema: TSchema, data: unknown): z.output<TSchema> => {
-    const result = schema.safeParse(data ?? {});
+const issuePath = (path: readonly PropertyKey[]): string => path.map(String).join(".");
 
-    if (!result.success) {
-        const messages = result.error.issues.map((issue) =>
-            issue.path.length ? `${issue.path.join(".")}: ${issue.message}` : issue.message
-        );
-        throw new AppError(messages.join(", "), 400, { code: "VALIDATION_ERROR" });
-    }
-
-    return result.data;
+export const zodToAppError = (error: z.ZodError): AppError => {
+    const issues = error.issues.map((issue) => ({ path: issuePath(issue.path), message: issue.message }));
+    const message = issues.map((issue) => (issue.path ? `${issue.path}: ${issue.message}` : issue.message));
+    return new AppError(message.join(", "), 400, { code: "VALIDATION_ERROR", details: { issues } });
 };
 
 export const objectIdSchema = (label = "id") =>

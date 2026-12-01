@@ -3,7 +3,7 @@ import { inject, injectable } from "tsyringe";
 import { TOKENS } from "../../../lib/di/tokens.js";
 import { currentUser } from "../../../lib/middleware/auth.guard.js";
 import { uploadedFiles } from "../../../lib/media/multer.js";
-import { validate } from "../../../lib/validation/validation.js";
+import { input } from "../../../lib/validation/validate.middleware.js";
 import {
     commentIdParamsSchema,
     createCommentSchema,
@@ -18,34 +18,34 @@ export class CommentController {
     constructor(@inject(TOKENS.services.Comment) private readonly comments: CommentService) {}
 
     create = async (req: Request, res: Response): Promise<void> => {
-        const { postId } = validate(postIdParamsSchema, req.params);
-        const data = validate(createCommentSchema, req.body);
+        const { postId } = input(req, "params", postIdParamsSchema);
+        const data = input(req, "body", createCommentSchema);
         const comment = await this.comments.create(currentUser(req), postId, data, uploadedFiles(req)[0]);
         res.status(201).json({ message: "Comment added", success: true, data: comment });
     };
 
     listByPost = async (req: Request, res: Response): Promise<void> => {
-        const { postId } = validate(postIdParamsSchema, req.params);
-        const query = validate(listCommentsSchema, req.query);
+        const { postId } = input(req, "params", postIdParamsSchema);
+        const query = input(req, "query", listCommentsSchema);
         const { comments, pagination } = await this.comments.listByPost(req.user?.userId, postId, query);
         res.status(200).json({ message: "Post comments", success: true, data: comments, pagination });
     };
 
     getById = async (req: Request, res: Response): Promise<void> => {
-        const { commentId } = validate(commentIdParamsSchema, req.params);
+        const { commentId } = input(req, "params", commentIdParamsSchema);
         const comment = await this.comments.getById(req.user?.userId, commentId);
         res.status(200).json({ message: "Comment", success: true, data: comment });
     };
 
     update = async (req: Request, res: Response): Promise<void> => {
-        const { commentId } = validate(commentIdParamsSchema, req.params);
-        const data = validate(updateCommentSchema, req.body);
+        const { commentId } = input(req, "params", commentIdParamsSchema);
+        const data = input(req, "body", updateCommentSchema);
         const comment = await this.comments.update(currentUser(req).userId, commentId, data, uploadedFiles(req)[0]);
         res.status(200).json({ message: "Comment updated", success: true, data: comment });
     };
 
     delete = async (req: Request, res: Response): Promise<void> => {
-        const { commentId } = validate(commentIdParamsSchema, req.params);
+        const { commentId } = input(req, "params", commentIdParamsSchema);
         await this.comments.delete(currentUser(req).userId, commentId);
         res.status(200).json({ message: "Comment deleted", success: true });
     };

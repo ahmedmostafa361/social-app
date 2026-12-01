@@ -4,7 +4,9 @@ import { TOKENS } from "../../lib/di/tokens.js";
 import { uploadFiles } from "../../lib/media/multer.js";
 import type { AuthGuard } from "../../lib/middleware/auth.guard.js";
 import type { RateLimiter } from "../../lib/middleware/rate-limit.js";
+import { validate } from "../../lib/validation/validate.middleware.js";
 import { buildPostCommentRouter } from "../comment/route.js";
+import { createPostSchema, paginationSchema, postIdParamsSchema, updatePostSchema } from "./dto/post.dto.js";
 import type { PostController } from "./controller/post.controller.js";
 import { POST_LIMITS } from "./model/post.model.js";
 
@@ -21,11 +23,11 @@ export function buildPostRouter(container: DependencyContainer): Router {
         kinds: ["image", "video"],
     });
 
-    router.post("/", authGuard, createLimit, uploadMedia, postController.create);
-    router.get("/", authGuard, postController.listMine);
-    router.get("/:postId", optionalGuard, postController.getById);
-    router.patch("/:postId", authGuard, uploadMedia, postController.update);
-    router.delete("/:postId", authGuard, postController.delete);
+    router.post("/", authGuard, createLimit, uploadMedia, validate({ body: createPostSchema }), postController.create);
+    router.get("/", authGuard, validate({ query: paginationSchema }), postController.listMine);
+    router.get("/:postId", optionalGuard, validate({ params: postIdParamsSchema }), postController.getById);
+    router.patch("/:postId", authGuard, uploadMedia, validate({ params: postIdParamsSchema, body: updatePostSchema }), postController.update);
+    router.delete("/:postId", authGuard, validate({ params: postIdParamsSchema }), postController.delete);
 
     router.use("/:postId/comments", buildPostCommentRouter(container));
 

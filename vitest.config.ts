@@ -1,17 +1,8 @@
-import path from "node:path";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-    resolve: {
-        alias: [
-            {
-                find: /^(\.\.\/)+src\/lib\/cache\/cache\.js$/,
-                replacement: path.resolve(import.meta.dirname, "test/setup/mirror/src/lib/cache/cache.ts"),
-            },
-        ],
-    },
     test: {
-        include: ["test/baseline/**/*.test.ts", "test/di.test.ts"],
+        include: ["test/baseline/**/*.test.ts", "test/di.test.ts", "test/validation.test.ts", "test/errors.test.ts"],
         environment: "node",
         pool: "forks",
         fileParallelism: false,

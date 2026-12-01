@@ -5,7 +5,21 @@ import { uploadFiles } from "../../lib/media/multer.js";
 import type { AuthGuard } from "../../lib/middleware/auth.guard.js";
 import type { RateLimiter } from "../../lib/middleware/rate-limit.js";
 import { uploadWebhookGuard } from "../../lib/middleware/webhook.guard.js";
+import { validate } from "../../lib/validation/validate.middleware.js";
 import type { UserController } from "./controller/user.controller.js";
+import {
+    changePasswordSchema,
+    deviceTokenSchema,
+    paginationSchema,
+    profilePictureUploadUrlSchema,
+    searchUsersSchema,
+    suggestionsSchema,
+    updateProfileSchema,
+    updateSettingsSchema,
+    uploadKeySchema,
+    userIdParamsSchema,
+    userNameParamsSchema,
+} from "./dto/user.dto.js";
 
 export function buildUserRouter(container: DependencyContainer): Router {
     const router = Router();
@@ -19,38 +33,38 @@ export function buildUserRouter(container: DependencyContainer): Router {
     const uploadAvatar = uploadFiles({ field: "image", maxCount: 1, kinds: ["image"] });
 
     router.get("/me", authGuard, userController.getMe);
-    router.patch("/me", authGuard, userController.updateMe);
+    router.patch("/me", authGuard, validate({ body: updateProfileSchema }), userController.updateMe);
     router.get("/me/settings", authGuard, userController.getSettings);
-    router.patch("/me/settings", authGuard, userController.updateSettings);
-    router.patch("/me/password", authGuard, userController.changePassword);
+    router.patch("/me/settings", authGuard, validate({ body: updateSettingsSchema }), userController.updateSettings);
+    router.patch("/me/password", authGuard, validate({ body: changePasswordSchema }), userController.changePassword);
 
     router.patch("/me/profile-picture", authGuard, avatarLimit, uploadAvatar, userController.uploadProfilePicture);
-    router.post("/me/profile-picture/upload-url", authGuard, avatarLimit, userController.profilePictureUploadUrl);
-    router.post("/me/profile-picture/confirm", authGuard, userController.confirmProfilePicture);
+    router.post("/me/profile-picture/upload-url", authGuard, avatarLimit, validate({ body: profilePictureUploadUrlSchema }), userController.profilePictureUploadUrl);
+    router.post("/me/profile-picture/confirm", authGuard, validate({ body: uploadKeySchema }), userController.confirmProfilePicture);
     router.delete("/me/profile-picture", authGuard, userController.removeProfilePicture);
-    router.post("/profile-picture/webhook", uploadWebhookGuard, userController.profilePictureWebhook);
+    router.post("/profile-picture/webhook", uploadWebhookGuard, validate({ body: uploadKeySchema }), userController.profilePictureWebhook);
 
-    router.post("/me/devices", authGuard, userController.registerDevice);
-    router.delete("/me/devices", authGuard, userController.removeDevice);
+    router.post("/me/devices", authGuard, validate({ body: deviceTokenSchema }), userController.registerDevice);
+    router.delete("/me/devices", authGuard, validate({ body: deviceTokenSchema }), userController.removeDevice);
 
-    router.get("/me/followers", authGuard, userController.myFollowers);
-    router.get("/me/following", authGuard, userController.myFollowing);
-    router.delete("/me/followers/:userId", authGuard, userController.removeFollower);
+    router.get("/me/followers", authGuard, validate({ query: paginationSchema }), userController.myFollowers);
+    router.get("/me/following", authGuard, validate({ query: paginationSchema }), userController.myFollowing);
+    router.delete("/me/followers/:userId", authGuard, validate({ params: userIdParamsSchema }), userController.removeFollower);
 
-    router.get("/me/follow-requests", authGuard, userController.incomingRequests);
-    router.get("/me/follow-requests/sent", authGuard, userController.outgoingRequests);
-    router.post("/me/follow-requests/:userId/accept", authGuard, userController.acceptRequest);
-    router.delete("/me/follow-requests/:userId", authGuard, userController.declineRequest);
+    router.get("/me/follow-requests", authGuard, validate({ query: paginationSchema }), userController.incomingRequests);
+    router.get("/me/follow-requests/sent", authGuard, validate({ query: paginationSchema }), userController.outgoingRequests);
+    router.post("/me/follow-requests/:userId/accept", authGuard, validate({ params: userIdParamsSchema }), userController.acceptRequest);
+    router.delete("/me/follow-requests/:userId", authGuard, validate({ params: userIdParamsSchema }), userController.declineRequest);
 
-    router.get("/search", optionalGuard, searchLimit, userController.search);
-    router.get("/suggestions", authGuard, userController.suggestions);
-    router.get("/username/:userName", optionalGuard, userController.getProfileByUserName);
+    router.get("/search", optionalGuard, searchLimit, validate({ query: searchUsersSchema }), userController.search);
+    router.get("/suggestions", authGuard, validate({ query: suggestionsSchema }), userController.suggestions);
+    router.get("/username/:userName", optionalGuard, validate({ params: userNameParamsSchema }), userController.getProfileByUserName);
 
-    router.get("/:userId", optionalGuard, userController.getProfileById);
-    router.get("/:userId/followers", optionalGuard, userController.followers);
-    router.get("/:userId/following", optionalGuard, userController.following);
-    router.post("/:userId/follow", authGuard, followLimit, userController.follow);
-    router.delete("/:userId/follow", authGuard, userController.unfollow);
+    router.get("/:userId", optionalGuard, validate({ params: userIdParamsSchema }), userController.getProfileById);
+    router.get("/:userId/followers", optionalGuard, validate({ params: userIdParamsSchema, query: paginationSchema }), userController.followers);
+    router.get("/:userId/following", optionalGuard, validate({ params: userIdParamsSchema, query: paginationSchema }), userController.following);
+    router.post("/:userId/follow", authGuard, followLimit, validate({ params: userIdParamsSchema }), userController.follow);
+    router.delete("/:userId/follow", authGuard, validate({ params: userIdParamsSchema }), userController.unfollow);
 
     return router;
 }
