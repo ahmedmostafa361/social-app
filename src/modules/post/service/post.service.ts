@@ -9,8 +9,8 @@ import type { CommentRepository } from "../../comment/repository/comment.reposit
 import type { IUser, PublicUser } from "../../user/interface/user.interface.js";
 import type { NotificationService } from "../../notification/service/notification.service.js";
 import type { UserMapper } from "../../user/mapper/user.mapper.js";
-import type { FollowRepository } from "../../user/repository/follow.repository.js";
 import type { UserRepository } from "../../user/repository/user.repository.js";
+import type { AccessService } from "../../user/service/access.service.js";
 import { userNotFound } from "../../user/errors.js";
 import type { CreatePostDto, UpdatePostDto } from "../dto/post.dto.js";
 import { PostVisibility } from "../enum/enum.js";
@@ -57,7 +57,7 @@ export class PostService {
     constructor(
         @inject(TOKENS.repositories.Post) private readonly posts: PostRepository,
         @inject(TOKENS.repositories.User) private readonly users: UserRepository,
-        @inject(TOKENS.repositories.Follow) private readonly follows: FollowRepository,
+        @inject(TOKENS.services.Access) private readonly access: AccessService,
         @inject(TOKENS.repositories.Comment) private readonly comments: CommentRepository,
         @inject(TOKENS.services.Notification) private readonly notifications: NotificationService,
         @inject(TOKENS.utils.Media) private readonly media: MediaService,
@@ -95,7 +95,7 @@ export class PostService {
         if (!author.isVerified || post.visibility === PostVisibility.ONLY_ME) throw postNotFound();
 
         const followersOnly = post.visibility === PostVisibility.FOLLOWERS || author.settings.isPrivate;
-        if (followersOnly && !(viewerId && (await this.follows.isAcceptedFollower(viewerId, author._id)))) {
+        if (followersOnly && !(viewerId && (await this.access.canSeeAudienceContent(viewerId, author._id)))) {
             throw followersOnlyPost();
         }
 

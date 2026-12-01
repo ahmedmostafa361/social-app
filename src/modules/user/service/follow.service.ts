@@ -20,6 +20,7 @@ import type { IUser, PublicUser } from "../interface/user.interface.js";
 import type { UserMapper } from "../mapper/user.mapper.js";
 import type { FollowListItem, FollowRepository } from "../repository/follow.repository.js";
 import type { UserRepository } from "../repository/user.repository.js";
+import type { AccessService } from "./access.service.js";
 
 export interface UserWithRelationship extends PublicUser {
     relationship: RelationshipStatus;
@@ -45,7 +46,8 @@ export class FollowService {
         @inject(TOKENS.repositories.Follow) private readonly follows: FollowRepository,
         @inject(TOKENS.repositories.User) private readonly users: UserRepository,
         @inject(TOKENS.utils.UserMapper) private readonly mapper: UserMapper,
-        @inject(TOKENS.services.Notification) private readonly notifications: NotificationService
+        @inject(TOKENS.services.Notification) private readonly notifications: NotificationService,
+        @inject(TOKENS.services.Access) private readonly access: AccessService
     ) {}
 
     async getVisibleUser(userId: string): Promise<HydratedDocument<IUser>> {
@@ -57,8 +59,7 @@ export class FollowService {
     async canViewConnections(viewerId: string | undefined, target: HydratedDocument<IUser>): Promise<boolean> {
         if (!target.settings.isPrivate) return true;
         if (!viewerId) return false;
-        if (viewerId === String(target._id)) return true;
-        return this.follows.isAcceptedFollower(viewerId, target._id);
+        return this.access.canSeeAudienceContent(viewerId, target._id);
     }
 
     async withRelationships(viewerId: string | undefined, users: PublicUser[]): Promise<UserWithRelationship[]> {

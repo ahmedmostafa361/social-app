@@ -8,6 +8,8 @@ import { comparePassword, hashPassword } from "../../../pkg/utils/hash.js";
 import { escapeRegex } from "../../../pkg/utils/string.js";
 import type { SessionService } from "../../auth/service/session.service.js";
 import { getPasswordChangedEmail } from "../../auth/templates/auth.emails.js";
+import type { FriendshipStatus } from "../../friend/enum/enum.js";
+import type { FriendService } from "../../friend/service/friend.service.js";
 import type { ChangePasswordDto, UpdateProfileDto, UpdateSettingsDto } from "../dto/user.dto.js";
 import { FollowStatus, RelationshipStatus } from "../enum/enum.js";
 import {
@@ -24,6 +26,7 @@ import type { UserRepository } from "../repository/user.repository.js";
 import { toRelationship, type FollowService, type UserWithRelationship } from "./follow.service.js";
 
 export interface ProfileView extends UserWithRelationship {
+    friendship: FriendshipStatus;
     followsYou: boolean;
     canViewConnections: boolean;
     joinedAt: Date;
@@ -44,6 +47,7 @@ export class UserService {
         @inject(TOKENS.repositories.Follow) private readonly follows: FollowRepository,
         @inject(TOKENS.services.Session) private readonly sessions: SessionService,
         @inject(TOKENS.services.Follow) private readonly followService: FollowService,
+        @inject(TOKENS.services.Friend) private readonly friendService: FriendService,
         @inject(TOKENS.utils.Email) private readonly email: EmailService,
         @inject(TOKENS.utils.UserMapper) private readonly mapper: UserMapper
     ) {}
@@ -75,16 +79,18 @@ export class UserService {
         const targetId = String(user._id);
         const isSelf = viewerId === targetId;
 
-        const [outgoing, incoming, canViewConnections] = await Promise.all([
+        const [outgoing, incoming, canViewConnections, friendship] = await Promise.all([
             viewerId && !isSelf ? this.follows.findRelation(viewerId, user._id) : null,
             viewerId && !isSelf ? this.follows.findRelation(user._id, viewerId) : null,
             this.followService.canViewConnections(viewerId, user),
+            this.friendService.profileStatus(viewerId, targetId),
         ]);
 
         return {
             ...(await this.mapper.toPublicUser(user)),
             joinedAt: user.createdAt,
             relationship: isSelf ? RelationshipStatus.SELF : toRelationship(outgoing?.status),
+            friendship,
             followsYou: incoming?.status === FollowStatus.ACCEPTED,
             canViewConnections,
         };

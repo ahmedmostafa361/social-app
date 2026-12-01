@@ -31,6 +31,14 @@ export const repositories = (container: DependencyContainer) => ({
     notifications: container.resolve<NotificationRepository>(TOKENS.repositories.Notification),
 });
 
+export async function searchQueryPlan(container: DependencyContainer, query: string, excludeIds: string[] = []): Promise<string> {
+    const { users } = repositories(container);
+    const plan = await users
+        .searchQuery({ regex: `^${query}`, excludeIds, page: 1, limit: 20 })
+        .explain("queryPlanner");
+    return JSON.stringify(plan);
+}
+
 export async function searchPlan(prefix: string): Promise<string> {
     const plan = await models.User.find(buildSearchFilter(`^${prefix}`, [])).explain("queryPlanner");
     return JSON.stringify(plan);

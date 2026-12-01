@@ -15,6 +15,8 @@ export const TOKENS = {
         Comment: Symbol("repositories.Comment"),
         Notification: Symbol("repositories.Notification"),
         Block: Symbol("repositories.Block"),
+        FriendRequest: Symbol("repositories.FriendRequest"),
+        FriendList: Symbol("repositories.FriendList"),
     },
     services: {
         Auth: Symbol("services.Auth"),
@@ -31,6 +33,7 @@ export const TOKENS = {
         Device: Symbol("services.Device"),
         Access: Symbol("services.Access"),
         Notification: Symbol("services.Notification"),
+        Friend: Symbol("services.Friend"),
     },
     controllers: {
         Auth: Symbol("controllers.Auth"),
@@ -38,6 +41,7 @@ export const TOKENS = {
         Post: Symbol("controllers.Post"),
         Comment: Symbol("controllers.Comment"),
         Notification: Symbol("controllers.Notification"),
+        Friend: Symbol("controllers.Friend"),
     },
     utils: {
         Background: Symbol("utils.Background"),

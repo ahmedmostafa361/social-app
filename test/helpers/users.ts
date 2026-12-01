@@ -120,3 +120,21 @@ export async function seedFollow(
 export async function seedBlock(blocker: TestUser, blocked: TestUser): Promise<void> {
     await models.Block.create({ blockerId: blocker.id, blockedId: blocked.id });
 }
+
+export async function seedFriends(first: TestUser, second: TestUser): Promise<void> {
+    await models.FriendList.updateOne({ userId: first.id }, { $addToSet: { friends: second.id } }, { upsert: true });
+    await models.FriendList.updateOne({ userId: second.id }, { $addToSet: { friends: first.id } }, { upsert: true });
+}
+
+export async function seedFriendRequest(sender: TestUser, receiver: TestUser): Promise<void> {
+    await models.FriendRequest.create({
+        senderId: sender.id,
+        receiverId: receiver.id,
+        pairKey: [sender.id, receiver.id].sort().join(":"),
+    });
+}
+
+export async function seedFriendIds(user: TestUser, count: number): Promise<void> {
+    const friends = Array.from({ length: count }, () => new Types.ObjectId());
+    await models.FriendList.updateOne({ userId: user.id }, { $set: { friends } }, { upsert: true });
+}

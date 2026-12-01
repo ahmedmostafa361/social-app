@@ -58,23 +58,24 @@ export class UserRepository extends AbstractRepository<IUser> {
         await this.model.updateMany({ _id: { $in: ids } }, flooredIncrement({ followingCount: delta }), { session, updatePipeline: true });
     }
 
+    searchQuery(params: { regex: string; excludeIds: UserId[]; page: number; limit: number }) {
+        return this.model
+            .find(buildSearchFilter(params.regex, params.excludeIds))
+            .select(PUBLIC_USER_FIELDS)
+            .sort({ followersCount: -1, userName: 1 })
+            .skip(skipFor(params.page, params.limit))
+            .limit(params.limit);
+    }
+
     async search(params: {
         regex: string;
         excludeIds: UserId[];
         page: number;
         limit: number;
     }): Promise<{ users: PublicUserRow[]; total: number }> {
-        const filter = buildSearchFilter(params.regex, params.excludeIds);
-
         const [users, total] = await Promise.all([
-            this.model
-                .find(filter)
-                .select(PUBLIC_USER_FIELDS)
-                .sort({ followersCount: -1, userName: 1 })
-                .skip(skipFor(params.page, params.limit))
-                .limit(params.limit)
-                .lean<PublicUserRow[]>(),
-            this.model.countDocuments(filter),
+            this.searchQuery(params).lean<PublicUserRow[]>(),
+            this.model.countDocuments(buildSearchFilter(params.regex, params.excludeIds)),
         ]);
 
         return { users, total };

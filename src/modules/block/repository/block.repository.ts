@@ -20,6 +20,23 @@ export class BlockRepository extends AbstractRepository<IBlock> {
         });
     }
 
+    async findBetween(first: Id, second: Id): Promise<{ blockedByFirst: boolean; blockedBySecond: boolean }> {
+        const rows = await this.model
+            .find({
+                $or: [
+                    { blockerId: first, blockedId: second },
+                    { blockerId: second, blockedId: first },
+                ],
+            })
+            .select("blockerId")
+            .lean<Pick<IBlock, "blockerId">[]>();
+        const firstId = String(first);
+        return {
+            blockedByFirst: rows.some((row) => String(row.blockerId) === firstId),
+            blockedBySecond: rows.some((row) => String(row.blockerId) !== firstId),
+        };
+    }
+
     async findRelatedIds(userId: Id): Promise<Types.ObjectId[]> {
         const rows = await this.model
             .find({ $or: [{ blockerId: userId }, { blockedId: userId }] })

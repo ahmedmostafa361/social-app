@@ -8,6 +8,10 @@ import { LoginLockService } from "../../modules/auth/service/login-lock.service.
 import { OtpService } from "../../modules/auth/service/otp.service.js";
 import { TokenService } from "../../modules/auth/service/token.service.js";
 import { BlockRepository } from "../../modules/block/repository/block.repository.js";
+import { FriendController } from "../../modules/friend/controller/friend.controller.js";
+import { FriendListRepository } from "../../modules/friend/repository/friend-list.repository.js";
+import { FriendRequestRepository } from "../../modules/friend/repository/friend-request.repository.js";
+import { FriendService } from "../../modules/friend/service/friend.service.js";
 import { CommentController } from "../../modules/comment/controller/comment.controller.js";
 import { CommentRepository } from "../../modules/comment/repository/comment.repository.js";
 import { CommentService } from "../../modules/comment/service/comment.service.js";
@@ -124,6 +128,8 @@ export function registerDependencies(c: DependencyContainer = container): Depend
     c.registerSingleton(TOKENS.repositories.Comment, CommentRepository);
     c.registerSingleton(TOKENS.repositories.Notification, NotificationRepository);
     c.registerSingleton(TOKENS.repositories.Block, BlockRepository);
+    c.registerSingleton(TOKENS.repositories.FriendRequest, FriendRequestRepository);
+    c.registerSingleton(TOKENS.repositories.FriendList, FriendListRepository);
 
     c.registerSingleton(TOKENS.utils.Background, BackgroundRunner);
     c.registerSingleton(TOKENS.utils.Email, EmailService);
@@ -146,12 +152,14 @@ export function registerDependencies(c: DependencyContainer = container): Depend
     c.registerSingleton(TOKENS.services.Device, DeviceService);
     c.registerSingleton(TOKENS.services.Access, AccessService);
     c.registerSingleton(TOKENS.services.Notification, NotificationService);
+    c.registerSingleton(TOKENS.services.Friend, FriendService);
 
     c.registerSingleton(TOKENS.controllers.Auth, AuthController);
     c.registerSingleton(TOKENS.controllers.User, UserController);
     c.registerSingleton(TOKENS.controllers.Post, PostController);
     c.registerSingleton(TOKENS.controllers.Comment, CommentController);
     c.registerSingleton(TOKENS.controllers.Notification, NotificationController);
+    c.registerSingleton(TOKENS.controllers.Friend, FriendController);
 
     return c;
 }
