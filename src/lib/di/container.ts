@@ -18,6 +18,10 @@ import { FriendService } from "../../modules/friend/service/friend.service.js";
 import { CommentController } from "../../modules/comment/controller/comment.controller.js";
 import { CommentRepository } from "../../modules/comment/repository/comment.repository.js";
 import { CommentService } from "../../modules/comment/service/comment.service.js";
+import { ChatGateway } from "../../modules/message/gateway/chat.gateway.js";
+import { ConversationRepository } from "../../modules/message/repository/conversation.repository.js";
+import { MessageRepository } from "../../modules/message/repository/message.repository.js";
+import { MessageService } from "../../modules/message/service/message.service.js";
 import { NotificationController } from "../../modules/notification/controller/notification.controller.js";
 import { NotificationRepository } from "../../modules/notification/repository/notification.repository.js";
 import { NotificationService } from "../../modules/notification/service/notification.service.js";
@@ -135,6 +139,8 @@ export function registerDependencies(c: DependencyContainer = container): Depend
     c.registerSingleton(TOKENS.repositories.Block, BlockRepository);
     c.registerSingleton(TOKENS.repositories.FriendRequest, FriendRequestRepository);
     c.registerSingleton(TOKENS.repositories.FriendList, FriendListRepository);
+    c.registerSingleton(TOKENS.repositories.Message, MessageRepository);
+    c.registerSingleton(TOKENS.repositories.Conversation, ConversationRepository);
 
     c.registerSingleton(TOKENS.utils.Background, BackgroundRunner);
     c.registerSingleton(TOKENS.utils.Email, EmailService);
@@ -162,6 +168,7 @@ export function registerDependencies(c: DependencyContainer = container): Depend
     c.registerSingleton(TOKENS.services.Notification, NotificationService);
     c.registerSingleton(TOKENS.services.Friend, FriendService);
     c.registerSingleton(TOKENS.services.Block, BlockService);
+    c.registerSingleton(TOKENS.services.Message, MessageService);
 
     c.registerSingleton(TOKENS.controllers.Auth, AuthController);
     c.registerSingleton(TOKENS.controllers.User, UserController);
@@ -170,6 +177,7 @@ export function registerDependencies(c: DependencyContainer = container): Depend
     c.registerSingleton(TOKENS.controllers.Notification, NotificationController);
     c.registerSingleton(TOKENS.controllers.Friend, FriendController);
     c.registerSingleton(TOKENS.controllers.Block, BlockController);
+    c.registerSingleton(TOKENS.controllers.ChatGateway, ChatGateway);
 
     return c;
 }

@@ -11,6 +11,8 @@ import type { BlockRepository } from "../../src/modules/block/repository/block.r
 import type { CommentRepository } from "../../src/modules/comment/repository/comment.repository.js";
 import type { FriendRequestRepository } from "../../src/modules/friend/repository/friend-request.repository.js";
 import { collectInvalidTokens } from "../../src/pkg/notification/firebase.js";
+import type { ConversationRepository } from "../../src/modules/message/repository/conversation.repository.js";
+import type { MessageRepository } from "../../src/modules/message/repository/message.repository.js";
 import type { NotificationRepository } from "../../src/modules/notification/repository/notification.repository.js";
 import type { AccessService } from "../../src/modules/user/service/access.service.js";
 import type { NotificationService } from "../../src/modules/notification/service/notification.service.js";
@@ -49,6 +51,8 @@ export const repositories = (container: DependencyContainer) => ({
     notifications: container.resolve<NotificationRepository>(TOKENS.repositories.Notification),
     blocks: container.resolve<BlockRepository>(TOKENS.repositories.Block),
     friendRequests: container.resolve<FriendRequestRepository>(TOKENS.repositories.FriendRequest),
+    messages: container.resolve<MessageRepository>(TOKENS.repositories.Message),
+    conversations: container.resolve<ConversationRepository>(TOKENS.repositories.Conversation),
 });
 
 export async function searchQueryPlan(container: DependencyContainer, query: string, excludeIds: string[] = []): Promise<string> {

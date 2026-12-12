@@ -7,6 +7,7 @@ import { connectDB, disconnectDB } from "./lib/db/connection.js";
 import { registerDependencies } from "./lib/di/container.js";
 import { TOKENS } from "./lib/di/tokens.js";
 import type { BackgroundRunner } from "./lib/utils/background.js";
+import type { ChatGateway } from "./modules/message/gateway/chat.gateway.js";
 import type { PushService } from "./modules/notification/service/push.service.js";
 import type { ICacheProvider } from "./pkg/cache/cache.interface.js";
 import { logger } from "./pkg/logger/logger.js";
@@ -16,6 +17,8 @@ registerDependencies(container);
 const cacheProvider = container.resolve<ICacheProvider>(TOKENS.providers.Cache);
 const background = container.resolve<BackgroundRunner>(TOKENS.utils.Background);
 const server = http.createServer(createApp(container));
+const chat = container.resolve<ChatGateway>(TOKENS.controllers.ChatGateway);
+chat.attach(server);
 
 const BACKGROUND_DRAIN_MS = 5_000;
 
@@ -26,12 +29,12 @@ function shutdown(signal: string, exitCode = 0): void {
     shuttingDown = true;
     logger.info(`${signal} received, shutting down`);
 
-    server.close(() => {
-        void background
-            .drain(BACKGROUND_DRAIN_MS)
-            .then(() => Promise.allSettled([disconnectDB(), cacheProvider.disconnect()]))
-            .then(() => process.exit(exitCode));
-    });
+    void chat
+        .close()
+        .then(() => background.drain(BACKGROUND_DRAIN_MS))
+        .then(() => Promise.allSettled([disconnectDB(), cacheProvider.disconnect()]))
+        .then(() => process.exit(exitCode))
+        .catch(() => process.exit(1));
     server.closeIdleConnections();
 
     setTimeout(() => process.exit(1), 10_000).unref();

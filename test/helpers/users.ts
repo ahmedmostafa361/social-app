@@ -138,3 +138,19 @@ export async function seedFriendIds(user: TestUser, count: number): Promise<void
     const friends = Array.from({ length: count }, () => new Types.ObjectId());
     await models.FriendList.updateOne({ userId: user.id }, { $set: { friends } }, { upsert: true });
 }
+
+export async function seedMessage(from: TestUser, to: TestUser, content: string, createdAt = new Date()): Promise<string> {
+    const pairKey = [from.id, to.id].sort().join(":");
+    const message = await models.Message.create({ senderId: from.id, receiverId: to.id, pairKey, content, createdAt });
+    const lastMessage = { _id: message._id, senderId: message.senderId, content: content.slice(0, 200), createdAt };
+    await models.Conversation.updateOne(
+        { pairKey },
+        { $setOnInsert: { pairKey, participants: [from.id, to.id].sort().map((id) => new Types.ObjectId(id)) } },
+        { upsert: true }
+    );
+    await models.Conversation.updateOne(
+        { pairKey, $or: [{ lastMessageAt: null }, { lastMessageAt: { $lte: createdAt } }] },
+        { $set: { lastMessage, lastMessageAt: createdAt } }
+    );
+    return String(message._id);
+}

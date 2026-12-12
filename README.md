@@ -158,6 +158,11 @@ Every error is `{ message, path?, locations?, extensions: { code, status, detail
 | `markNotificationSeen(id): MarkSeenResult!` | required | `UNAUTHENTICATED`, `NOTIFICATION_NOT_FOUND` |
 | `markAllNotificationsSeen: Int!` (how many were marked) | required | `UNAUTHENTICATED` |
 | `deleteNotification(id): Boolean!` | required | `UNAUTHENTICATED`, `NOTIFICATION_NOT_FOUND` |
+| `messages(withUserId, cursor, limit = 30): MessageCursorPage` | required | `UNAUTHENTICATED`, `CANNOT_MESSAGE_SELF`, `USER_NOT_FOUND` (missing, unverified, deleted, or they blocked me), `YOU_BLOCKED_USER` |
+| `conversations(cursor, limit = 20): ConversationCursorPage` | required | `UNAUTHENTICATED` |
+| `markConversationRead(withUserId): Int!` (how many were marked read) | required | `UNAUTHENTICATED`, `CANNOT_MESSAGE_SELF`, `USER_NOT_FOUND`, `YOU_BLOCKED_USER` |
+
+`messages` pages one conversation newest first (`Message { id content createdAt readAt clientMessageId isMine sender receiver }`). `conversations` lists your conversations by last activity (`Conversation { id partner lastMessage { id content createdAt isMine } unreadCount updatedAt }`, where `id` is the partner's user id and `lastMessage.content` is the first 200 characters). A conversation with someone in a block relation (either way) is hidden from both lists while the block lasts; unblocking shows it again, nothing is deleted. `partner`, `sender` and `receiver` are `null` when the account is no longer active. Sending is Socket.io only (below).
 
 `Comment.replies(limit: Int = 3)` returns the first replies of a top-level comment, oldest first, loaded for the whole page in one query; it is always empty on a reply. `Notification.isSeen` is the stored `isRead`. Enums are UPPER_CASE (`PUBLIC`, `FOLLOWERS`, `ONLY_ME`, `NEWEST`, `OLDEST`, …). Paged lists return `pageInfo { page limit total totalPages hasNextPage }`; the feed and notifications return `nextCursor` and `hasNextPage`.
 
@@ -207,6 +212,66 @@ From PowerShell:
 Invoke-RestMethod -Method Post -Uri http://localhost:3000/graphql -ContentType "application/json" -Headers @{ Authorization = "Bearer $env:TOKEN" } -Body '{"query":"{ unseenNotificationsCount }"}'
 ```
 
+## Chat — Socket.io
+
+Real-time messages, typing and presence over Socket.io (v4) on the same port as the API. History, conversations and read state are on GraphQL (`messages`, `conversations`, `markConversationRead`). Messages are never cached and send no push notification.
+
+### Connect
+
+Pass the same access token as REST in `auth.token` (an optional `Bearer ` prefix is accepted). Cookies and query strings are not read.
+
+```js
+import { io } from "socket.io-client";
+
+const socket = io("http://localhost:3000", { auth: { token: accessToken }, transports: ["websocket"] });
+
+socket.on("connect_error", (err) => {
+  // err.message, err.data.code: UNAUTHENTICATED | TOKEN_EXPIRED | INVALID_TOKEN | SESSION_REVOKED | ACCOUNT_NOT_FOUND | RATE_LIMITED
+  if (err.data?.code === "TOKEN_EXPIRED") refreshThenReconnect();
+});
+
+socket.on("new_message", ({ message }) => render(message));
+socket.on("online_friends", ({ userIds }) => markOnline(userIds));
+socket.on("user_online", ({ userId }) => markOnline([userId]));
+socket.on("user_offline", ({ userId, lastSeenAt }) => markOffline(userId, lastSeenAt));
+socket.on("user_typing", ({ userId, isTyping }) => showTyping(userId, isTyping));
+
+const res = await socket.timeout(5000).emitWithAck("send_message", {
+  receiverId: "665f…",
+  content: "Hi!",
+  clientMessageId: crypto.randomUUID(), // optional: a retry with the same id is not stored twice
+});
+if (res.ok) render(res.message); else showError(res.error.code);
+
+socket.emit("typing", { receiverId: "665f…", isTyping: true });
+```
+
+Every socket joins only its own room `user:<id>`. Private events are sent to `user:<id>` rooms only, never to everyone.
+
+A connected socket outlives its 15-minute access token, so every event checks it again: after expiry the ack is `TOKEN_EXPIRED` and the server disconnects the socket (reason `io server disconnect`). `send_message` also checks the session: after a logout or a revoked session the ack is `SESSION_REVOKED` and the socket is disconnected. Reconnect with a fresh token.
+
+### Events
+
+| Event | Direction | Payload | Target | Ack / errors |
+| --- | --- | --- | --- | --- |
+| `connect_error` | server → client | `Error { message, data: { code, details? } }` | the connecting socket | `UNAUTHENTICATED`, `TOKEN_EXPIRED`, `INVALID_TOKEN`, `SESSION_REVOKED`, `ACCOUNT_NOT_FOUND`, `RATE_LIMITED` (30 connections per minute per IP, `details.retryAfterSeconds`) |
+| `send_message` | client → server | `{ receiverId, content, clientMessageId? }`: `receiverId` an ObjectId, `content` 1..2000 characters after trim, `clientMessageId` `[A-Za-z0-9_-]{1,64}`, no other fields | — | `{ ok: true, message, duplicate }` or `{ ok: false, error: { code, message, details? } }`. Codes: `VALIDATION_ERROR` (`details.issues = [{ path, message }]`), `CANNOT_MESSAGE_SELF`, `USER_NOT_FOUND` (missing, unverified, deleted, or they blocked you), `YOU_BLOCKED_USER`, `CLIENT_MESSAGE_ID_CONFLICT` (the id was already used for another receiver), `RATE_LIMITED` (60 per minute per user, `details.retryAfterSeconds`), `TOKEN_EXPIRED`, `SESSION_REVOKED`, `INTERNAL_ERROR` |
+| `new_message` | server → client | `{ message }` | the receiver's sockets and the sender's **other** sockets. The sending socket gets the ack instead. Not sent again for a `duplicate` | — |
+| `typing` | client → server | `{ receiverId, isTyping }` | — | optional ack `{ ok: true }` or an error: `VALIDATION_ERROR`, `CANNOT_MESSAGE_SELF`, `USER_NOT_FOUND`, `YOU_BLOCKED_USER`, `RATE_LIMITED` (10 per 5 seconds per socket), `TOKEN_EXPIRED` |
+| `user_typing` | server → client | `{ userId, isTyping }` | the receiver's sockets. Not stored | — |
+| `online_friends` | server → client | `{ userIds }` | the connecting socket, right after connect: your friends who are online, minus block relations | — |
+| `user_online` | server → client | `{ userId }` | your friends (minus block relations), when your **first** socket connects | — |
+| `user_offline` | server → client | `{ userId, lastSeenAt }` | the same audience, when your **last** socket disconnects. Not sent while the server shuts down | — |
+
+`message` is `{ _id, senderId, receiverId, content, clientMessageId, readAt, createdAt }` (ids as strings, dates as ISO strings). An event sent without an ack callback still runs; its errors are only logged. Anyone active and verified who isn't in a block relation with you (either way) can receive your messages, private accounts included. A block hides the conversation and its history while it lasts and makes sending fail; unblocking shows them again.
+
+### Known limits
+
+- **Single instance**: rooms and presence live in the memory of one process. Running several instances needs `@socket.io/redis-adapter`, sticky sessions and presence stored in Redis (not built).
+- **Presence isn't corrected live**: an unfriend or a block while both users are online sends no `user_offline`; the next connect or disconnect is correct.
+- **A revoked session stops the socket at its next `send_message`** or when its access token expires, not instantly. Typing checks only the token expiry.
+- No push notification for messages, and no read-receipt event (read state is `markConversationRead` on GraphQL).
+
 ## Response cache
 
 Some GET endpoints are cached in Redis per viewer (anonymous viewers share one entry per URL). Every response from a cached endpoint carries `X-Cache: HIT` or `X-Cache: MISS`; any other endpoint sends no `X-Cache` header, and neither does a cached endpoint while Redis is down. Only `200` responses without `Set-Cookie` and at most 256 KB are stored. A change that affects a response (profile, follow, friend, block, post, comment or reply) invalidates it at once, so the TTL is only an upper bound.
@@ -221,7 +286,7 @@ Some GET endpoints are cached in Redis per viewer (anonymous viewers share one e
 | GET `/api/posts/:postId`, `/api/posts/:postId/comments` | 60s |
 | GET `/api/comments/:commentId`, `/api/comments/:commentId/replies` | 60s |
 
-Never cached: `/api/auth/*`, `/api/users/me*`, search, `/api/users/username/:userName`, `/api/users/:userId/posts`, `/api/users/:userId/friendship`, `/api/feed`, `/api/friends*`, `/api/blocks`, `/api/notifications/*`, `/health`, the webhook, `/graphql` and every non-GET route.
+Never cached: `/api/auth/*`, `/api/users/me*`, search, `/api/users/username/:userName`, `/api/users/:userId/posts`, `/api/users/:userId/friendship`, `/api/feed`, `/api/friends*`, `/api/blocks`, `/api/notifications/*`, `/health`, the webhook, `/graphql`, Socket.io and every non-GET route.
 
 ## S3 upload trigger (Lambda)
 

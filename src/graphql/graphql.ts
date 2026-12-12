@@ -10,6 +10,8 @@ import { commentTypeDefs } from "./comment/comment.type.js";
 import { commonResolvers, commonTypeDefs } from "./common.type.js";
 import type { GraphQLContext, GraphQLContextFactory } from "./context.js";
 import { errorBody, formatGraphQLError } from "./errors.js";
+import { buildMessageResolvers } from "./message/message.resolver.js";
+import { messageTypeDefs } from "./message/message.type.js";
 import { buildNotificationResolvers } from "./notification/notification.resolver.js";
 import { notificationTypeDefs } from "./notification/notification.type.js";
 import { buildPostResolvers } from "./post/post.resolver.js";
@@ -28,13 +30,14 @@ const STATUS_CODES: Record<number, string> = {
 
 export function buildGraphQLSchema(container: DependencyContainer): GraphQLSchema {
     return makeExecutableSchema<GraphQLContext>({
-        typeDefs: [commonTypeDefs, userTypeDefs, postTypeDefs, commentTypeDefs, notificationTypeDefs],
+        typeDefs: [commonTypeDefs, userTypeDefs, postTypeDefs, commentTypeDefs, notificationTypeDefs, messageTypeDefs],
         resolvers: [
             commonResolvers,
             buildUserResolvers(container),
             buildPostResolvers(container),
             buildCommentResolvers(container),
             buildNotificationResolvers(container),
+            buildMessageResolvers(container),
         ],
     });
 }

@@ -29,6 +29,14 @@ interface AccessTokenPayload {
 
 const NO_EXPIRY = new Date(8.64e15);
 
+export const unauthenticated = (): AppError =>
+    new AppError("Authentication required", 401, { code: "UNAUTHENTICATED" });
+
+export const accessTokenExpired = (): AppError => new AppError("Access token expired", 401, { code: "TOKEN_EXPIRED" });
+
+export const sessionRevoked = (): AppError =>
+    new AppError("Your session has ended. Please log in again", 401, { code: "SESSION_REVOKED" });
+
 export const extractAccessToken = (req: Request): string | undefined => {
     const header = req.headers.authorization;
     if (typeof header === "string" && header.startsWith("Bearer ")) {
@@ -46,7 +54,7 @@ const decodeAccessToken = (token: string): { sub: string; sid: string; expiresAt
         payload = verifyToken<AccessTokenPayload>(token, env.tokens.accessSecret);
     } catch (error) {
         if (error instanceof Error && error.name === "TokenExpiredError") {
-            throw new AppError("Access token expired", 401, { code: "TOKEN_EXPIRED" });
+            throw accessTokenExpired();
         }
         throw new AppError("Invalid access token", 401, { code: "INVALID_TOKEN" });
     }
@@ -78,7 +86,7 @@ export class AuthGuard {
         ]);
 
         if (!sessionActive) {
-            throw new AppError("Your session has ended. Please log in again", 401, { code: "SESSION_REVOKED" });
+            throw sessionRevoked();
         }
         if (!user) {
             throw new AppError("Account not found", 401, { code: "ACCOUNT_NOT_FOUND" });

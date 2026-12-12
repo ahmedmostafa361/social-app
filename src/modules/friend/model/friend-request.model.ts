@@ -1,4 +1,5 @@
 import { model, Schema, type Types } from "mongoose";
+import { pairKeyOf } from "../../../lib/utils/pair-key.js";
 
 export interface IFriendRequest {
     senderId: Types.ObjectId;
@@ -7,8 +8,7 @@ export interface IFriendRequest {
     createdAt: Date;
 }
 
-export const pairKeyOf = (first: Types.ObjectId | string, second: Types.ObjectId | string): string =>
-    [String(first), String(second)].sort().join(":");
+export { pairKeyOf };
 
 const friendRequestSchema = new Schema<IFriendRequest>(
     {
