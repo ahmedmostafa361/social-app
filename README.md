@@ -89,6 +89,20 @@ Stored in-app for 90 days. Types produced today: `FOLLOW`, `FOLLOW_REQUEST`, `FO
 | PATCH | `/:notificationId/read` | `{ _id, isRead: true }`. 404 `NOTIFICATION_NOT_FOUND` if missing or not yours |
 | DELETE | `/:notificationId` | 404 `NOTIFICATION_NOT_FOUND` if missing or not yours |
 
+### Notification collection
+
+| Required field | Stored field | Notes |
+| --- | --- | --- |
+| `notification_id` | `_id` | ObjectId |
+| `recipient_id` | `recipientId` | ObjectId, ref `User` |
+| `sender_id` | `senderId` | ObjectId, ref `User`. `null` for system notifications (`NEW_LOGIN`) |
+| `type` | `type` | `FOLLOW`, `FOLLOW_REQUEST`, `FOLLOW_ACCEPTED`, `FRIEND_REQUEST`, `FRIEND_ACCEPTED`, `COMMENT`, `REPLY`, `NEW_LOGIN` |
+| `target_id` | `targetId` | ObjectId of the target. `targetType` says what it is: `USER`, `POST`, `COMMENT` or `SESSION`. `postId` (ObjectId, ref `Post`) is also stored for `COMMENT` and `REPLY` |
+| `is_read` | `isRead` | Boolean, default `false` |
+| `created_at` | `createdAt` | Date. There is no `updatedAt` |
+
+The API uses `_id` and camelCase everywhere for consistency, so the stored names are returned as they are and the snake_case names above are not used. Indexes: `{ recipientId, createdAt: -1, _id: -1 }` (the list), `{ recipientId, isRead }`, `{ postId, type }` (sparse), `{ targetId, type }`, a unique partial `upsert_types_unique` on `{ recipientId, senderId, type, targetId }` for `FOLLOW`, `FOLLOW_REQUEST` and `FRIEND_REQUEST`, and the TTL index `createdAt_ttl_90d` that deletes notifications 90 days after `createdAt`.
+
 ## Comments
 
 | Method | Path | Description |
