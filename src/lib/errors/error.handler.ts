@@ -18,7 +18,7 @@ interface MongoLikeError {
     stack?: string;
 }
 
-function normalizeError(error: unknown): AppError | null {
+export function normalizeError(error: unknown): AppError | null {
     if (error instanceof AppError) return error;
     if (error instanceof ZodError) return zodToAppError(error);
     if (error instanceof MulterError) {

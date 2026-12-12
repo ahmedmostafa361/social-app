@@ -27,22 +27,31 @@ export const decodeCursor = (raw: string): Cursor | null => {
     }
 };
 
-export const cursorFilter = (cursor: Cursor | undefined): Record<string, unknown> =>
+export const cursorFilter = (cursor: Cursor | undefined, field = "createdAt"): Record<string, unknown> =>
     cursor
         ? {
               $or: [
-                  { createdAt: { $lt: cursor.createdAt } },
-                  { createdAt: cursor.createdAt, _id: { $lt: new Types.ObjectId(cursor.id) } },
+                  { [field]: { $lt: cursor.createdAt } },
+                  { [field]: cursor.createdAt, _id: { $lt: new Types.ObjectId(cursor.id) } },
               ],
           }
         : {};
 
-export const buildCursorPage = <T extends { _id: Types.ObjectId; createdAt: Date }>(
+const createdAtOf = (row: { createdAt?: Date }): Date => row.createdAt as Date;
+
+export function buildCursorPage<T extends { _id: Types.ObjectId; createdAt: Date }>(rows: T[], limit: number): CursorPage<T>;
+export function buildCursorPage<T extends { _id: Types.ObjectId }>(
     rows: T[],
-    limit: number
-): CursorPage<T> => {
+    limit: number,
+    dateOf: (row: T) => Date
+): CursorPage<T>;
+export function buildCursorPage<T extends { _id: Types.ObjectId; createdAt?: Date }>(
+    rows: T[],
+    limit: number,
+    dateOf: (row: T) => Date = createdAtOf
+): CursorPage<T> {
     const hasNextPage = rows.length > limit;
     const items = hasNextPage ? rows.slice(0, limit) : rows;
     const last = items.at(-1);
-    return { items, nextCursor: hasNextPage && last ? encodeCursor(last.createdAt, last._id) : null, hasNextPage };
-};
+    return { items, nextCursor: hasNextPage && last ? encodeCursor(dateOf(last), last._id) : null, hasNextPage };
+}

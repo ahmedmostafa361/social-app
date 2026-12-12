@@ -20,6 +20,14 @@ export class PostRepository extends AbstractRepository<IPost> {
         return row?.userId ?? null;
     }
 
+    async findAuthorIds(postIds: Types.ObjectId[]): Promise<Map<string, Types.ObjectId>> {
+        if (postIds.length === 0) return new Map();
+        const rows = await this.model
+            .find({ _id: { $in: postIds } }, { userId: 1 })
+            .lean<{ _id: Types.ObjectId; userId: Types.ObjectId }[]>();
+        return new Map(rows.map((row) => [String(row._id), row.userId]));
+    }
+
     async findActive(postId: Id): Promise<HydratedDocument<IPost> | null> {
         return this.model.findOne({ _id: postId, isDeleted: false });
     }

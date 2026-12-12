@@ -1,5 +1,7 @@
 import { Types } from "mongoose";
+import type { Request } from "express";
 import type { DependencyContainer } from "tsyringe";
+import type { GraphQLContextFactory } from "../../src/graphql/context.js";
 import { assertTransactionsSupported, connectDB } from "../../src/lib/db/connection.js";
 import type { ResponseCache } from "../../src/lib/cache/response-cache.js";
 import { TOKENS } from "../../src/lib/di/tokens.js";
@@ -19,6 +21,15 @@ import { buildSearchFilter, type UserRepository } from "../../src/modules/user/r
 import { models } from "./db.js";
 
 export { assertTransactionsSupported, BackgroundRunner, collectInvalidTokens, connectDB };
+export { buildGraphQLSchema } from "../../src/graphql/graphql.js";
+export { GRAPHQL_LIMITS, graphqlValidationRules } from "../../src/graphql/rules.js";
+
+export const graphqlContext = (container: DependencyContainer, viewerToken?: string) =>
+    container.resolve<GraphQLContextFactory>(TOKENS.utils.GraphQLContext).create({
+        headers: viewerToken ? { authorization: `Bearer ${viewerToken}` } : {},
+        cookies: {},
+        correlationId: "test-correlation-id",
+    } as unknown as Request);
 
 export const services = (container: DependencyContainer) => ({
     notifications: container.resolve<NotificationService>(TOKENS.services.Notification),

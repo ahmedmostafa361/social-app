@@ -3,9 +3,13 @@ import cookieParser from "cookie-parser";
 import cors from "cors";
 import helmet from "helmet";
 import { container as rootContainer, type DependencyContainer } from "tsyringe";
+import { buildGraphQLHandler, graphqlErrorHandler } from "./graphql/graphql.js";
+import { RATE_LIMITS } from "./lib/config/constants.js";
 import { env } from "./lib/config/env.js";
+import { TOKENS } from "./lib/di/tokens.js";
 import { globalErrorHandler, notFoundHandler } from "./lib/errors/error.handler.js";
 import { correlationId } from "./lib/middleware/correlation-id.js";
+import type { RateLimiter } from "./lib/middleware/rate-limit.js";
 import { buildApiRouter } from "./route.js";
 
 export function createApp(container: DependencyContainer = rootContainer): Express {
@@ -30,6 +34,12 @@ export function createApp(container: DependencyContainer = rootContainer): Expre
     app.get("/health", (_req, res) => {
         res.status(200).json({ message: "Server is running", success: true, uptime: process.uptime() });
     });
+
+    const graphqlLimit = container
+        .resolve<RateLimiter>(TOKENS.utils.RateLimiter)
+        .limit({ ...RATE_LIMITS.graphql, identity: (req) => `ip:${req.ip}` });
+    app.post("/graphql", graphqlLimit, buildGraphQLHandler(container));
+    app.use("/graphql", graphqlErrorHandler);
 
     app.use("/api", buildApiRouter(container));
 

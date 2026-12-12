@@ -7,4 +7,8 @@ export const notificationParamsSchema = z.object({
     notificationId: objectIdSchema("notification id"),
 });
 
+export const notificationIdArgsSchema = z.object({
+    id: objectIdSchema("notification id"),
+});
+
 export type ListNotificationsDto = z.output<typeof listNotificationsSchema>;

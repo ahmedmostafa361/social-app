@@ -1,4 +1,5 @@
 import { container, instanceCachingFactory, type DependencyContainer } from "tsyringe";
+import { GraphQLContextFactory } from "../../graphql/context.js";
 import { AuthController } from "../../modules/auth/controller/auth.controller.js";
 import { OtpRepository } from "../../modules/auth/repository/otp.repository.js";
 import { SessionRepository } from "../../modules/auth/repository/session.repository.js";
@@ -142,6 +143,7 @@ export function registerDependencies(c: DependencyContainer = container): Depend
     c.registerSingleton(TOKENS.utils.AuthGuard, AuthGuard);
     c.registerSingleton(TOKENS.utils.RateLimiter, RateLimiter);
     c.registerSingleton(TOKENS.utils.ResponseCache, ResponseCache);
+    c.registerSingleton(TOKENS.utils.GraphQLContext, GraphQLContextFactory);
 
     c.registerSingleton(TOKENS.services.Auth, AuthService);
     c.registerSingleton(TOKENS.services.Token, TokenService);

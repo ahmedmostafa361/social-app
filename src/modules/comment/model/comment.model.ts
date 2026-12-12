@@ -3,6 +3,7 @@ import { attachmentSchema, type IAttachment } from "../../../lib/media/media.js"
 
 export const COMMENT_LIMITS = Object.freeze({
     contentMaxLength: 1000,
+    previewRepliesMax: 10,
 });
 
 export interface IComment {

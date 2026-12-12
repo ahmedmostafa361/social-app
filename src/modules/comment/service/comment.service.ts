@@ -44,6 +44,12 @@ export interface CommentView {
     updatedAt: Date;
 }
 
+export interface ReplyOptions {
+    expectedPostId?: string;
+}
+
+type OwnerOf = (comment: HydratedDocument<IComment>) => Types.ObjectId | string | undefined;
+
 interface DeletionOutcome {
     files: (string | undefined)[];
     commentIds: Types.ObjectId[];
@@ -90,9 +96,10 @@ export class CommentService {
     private async toViews(
         comments: HydratedDocument<IComment>[],
         viewerId: string | undefined,
-        postOwnerId: Types.ObjectId | string,
+        postOwner: Types.ObjectId | string | OwnerOf,
         hiddenIds: Types.ObjectId[] = []
     ): Promise<CommentView[]> {
+        const ownerOf: OwnerOf = typeof postOwner === "function" ? postOwner : () => postOwner;
         const hidden = new Set(hiddenIds.map(String));
         const people = await this.peopleById(
             comments.flatMap((comment) => (comment.replyToUserId ? [comment.userId, comment.replyToUserId] : [comment.userId]))
@@ -114,7 +121,7 @@ export class CommentService {
                             ? (people.get(String(comment.replyToUserId)) ?? null)
                             : null,
                     isOwner,
-                    canDelete: isOwner || sameId(postOwnerId, viewerId),
+                    canDelete: isOwner || sameId(ownerOf(comment) ?? "", viewerId),
                     isEdited: Boolean(comment.editedAt),
                     editedAt: comment.editedAt ?? null,
                     createdAt: comment.createdAt,
@@ -188,12 +195,16 @@ export class CommentService {
         actor: AuthUser,
         commentId: string,
         data: CreateCommentDto,
-        file: Express.Multer.File | undefined
+        file: Express.Multer.File | undefined,
+        options: ReplyOptions = {}
     ): Promise<CommentView> {
         if (!data.content && !file) throw emptyComment();
 
         const target = await this.comments.findActive(commentId);
         if (!target) throw commentNotFound();
+        if (options.expectedPostId !== undefined && !sameId(target.postId, options.expectedPostId)) {
+            throw commentNotFound();
+        }
 
         const parent = target.parentId ? await this.comments.findActive(target.parentId) : target;
         if (!parent) throw commentNotFound();
@@ -283,6 +294,34 @@ export class CommentService {
             comments: await this.toViews(comments, viewerId, post.userId, blocked),
             pagination: buildPagination(page, limit, total),
         };
+    }
+
+    async previewReplies(
+        viewerId: string | undefined,
+        parentIds: Types.ObjectId[],
+        limit: number
+    ): Promise<Map<string, CommentView[]>> {
+        if (parentIds.length === 0) return new Map();
+
+        const blocked = await this.blockedFor(viewerId);
+        const groups = await this.comments.firstRepliesFor(parentIds, limit, blocked);
+        const replies = [...groups.values()].flat();
+        if (replies.length === 0) return new Map();
+
+        const postIds = [...new Map(replies.map((reply) => [String(reply.postId), reply.postId])).values()];
+        const owners = await this.posts.findAuthorIds(postIds);
+        const views = await this.toViews(replies, viewerId, (reply) => owners.get(String(reply.postId)), blocked);
+        const byId = new Map(views.map((view) => [String(view._id), view]));
+
+        return new Map(
+            [...groups].map(([parentId, rows]) => [
+                parentId,
+                rows.flatMap((row) => {
+                    const view = byId.get(String(row._id));
+                    return view ? [view] : [];
+                }),
+            ])
+        );
     }
 
     async getById(viewerId: string | undefined, commentId: string): Promise<CommentView> {

@@ -638,6 +638,15 @@ No others. The depth and size rules are written in place (about 60 lines) rather
 6. `test/helpers/graphql.ts`, `test/helpers/queries.ts`, `test/regression/phase-6a-graphql.test.ts` (scenarios 8.1).
 7. README (GraphQL + notification types), CLAUDE.md, `npm run build`, `npm test`, `npm run typecheck:test`.
 
+#### Phase 1 checklist: step 1 findings (graphql-http 1.23.1, graphql 17.1.0, @graphql-tools/schema 11.0.10, dataloader 2.2.3)
+
+- [x] **`formatError` exists**, but its signature is `(err) => GraphQLError | Error`: it gets no request, so it can't add the `correlationId`. **Chosen**: build the server-agnostic `createHandler` (from `graphql-http`, not `graphql-http/lib/use/express`) per request, with `formatError` closing over `req.correlationId`. `createHandler` only destructures its options and returns a closure, so this costs nothing. Our own small Express adapter replaces `use/express`, which also logs with `console.error` and answers an empty 500 when the handler throws; ours calls `next(err)` instead.
+- [x] **`context` may return a `Response` tuple** (`[body, { status, statusText, headers }]`), which is sent as is. Used for the 401 on a present but invalid token. The context runs **after parse and before validation**: a syntax error with a bad token is a 400 parse error, a validation error with a bad token is the 401. A context that throws is not caught by graphql-http (the adapter would answer an empty 500), so ours never throws: it maps every error to a tuple.
+- [x] **Request errors and the HTTP status**: parse errors, validation errors (incl. our depth, list and size rules) and an unknown `operationName` are `GraphQLError`s without `data`. With `Accept: application/graphql-response+json` they are **400**; with `Accept: application/json`, `*/*` or no `Accept` they are **200** with `{ errors }` and no `data` (GraphQL-over-HTTP "legacy watershed" rule). The plan's "syntax error → 400" therefore holds for `application/graphql-response+json` only; the tests pin both.
+- [x] **Bad request parameters** (missing `query`, non-string `query`, `variables` not an object, unparsable body) are thrown by graphql-http as a plain `Error` and always answered with **400**, through `formatError`. So `formatError` treats a non-`GraphQLError` as `BAD_REQUEST` (400) with graphql-http's message, never as `INTERNAL_ERROR`. Resolver errors always arrive wrapped in a `GraphQLError` with `originalError`.
+- [x] A content type other than `application/json` → **415** with an empty body (a plain HTML form can't post to `/graphql`: CSRF-safe). Malformed JSON never reaches graphql-http: `express.json` fails first and `graphqlErrorHandler` answers 400 `INVALID_JSON`.
+- [x] graphql 17 scalars use `coerceOutputValue` / `coerceInputValue` / `coerceInputLiteral` (`serialize`/`parseValue`/`parseLiteral` are deprecated). `NoSchemaIntrospectionCustomRule` is exported from `graphql`.
+
 ### Phase 2: Socket.io + message history (one session)
 
 1. Install `socket.io`, `socket.io-client -D`.

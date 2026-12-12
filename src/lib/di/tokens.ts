@@ -54,5 +54,6 @@ export const TOKENS = {
         AuthGuard: Symbol("utils.AuthGuard"),
         RateLimiter: Symbol("utils.RateLimiter"),
         ResponseCache: Symbol("utils.ResponseCache"),
+        GraphQLContext: Symbol("utils.GraphQLContext"),
     },
 } as const;

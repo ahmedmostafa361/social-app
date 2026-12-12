@@ -30,6 +30,10 @@ export const postIdParamsSchema = z.object({
     postId: objectIdSchema("post id"),
 });
 
+export const postIdArgsSchema = z.object({
+    id: objectIdSchema("post id"),
+});
+
 export { cursorPaginationSchema, paginationSchema };
 
 export type CreatePostDto = z.output<typeof createPostSchema>;

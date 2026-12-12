@@ -79,7 +79,7 @@ Create and update accept JSON, or `multipart/form-data` with up to 4 files in th
 
 ## Notifications — `/api/notifications`
 
-Stored in-app for 90 days. Types produced today: `FOLLOW`, `FOLLOW_REQUEST`, `FOLLOW_ACCEPTED`, `COMMENT` (top-level comments, to the post owner) and `NEW_LOGIN`. Senders in a block relation are hidden. Never cached.
+Stored in-app for 90 days. Types produced today: `FOLLOW`, `FOLLOW_REQUEST`, `FOLLOW_ACCEPTED`, `FRIEND_REQUEST`, `FRIEND_ACCEPTED`, `COMMENT` (top-level comments, to the post owner), `REPLY` (replies, to the replied-to author only) and `NEW_LOGIN`. Nobody is notified about their own action. Senders in a block relation are hidden. Never cached.
 
 | Method | Path | Description |
 | --- | --- | --- |
@@ -113,6 +113,100 @@ The API uses `_id` and camelCase everywhere for consistency, so the stored names
 | PATCH | `/api/comments/:commentId` | Comment owner only. `content`, new `attachment`, or `removeAttachment=true` |
 | DELETE | `/api/comments/:commentId` | Comment owner or post owner |
 
+## GraphQL — `POST /graphql`
+
+A second entry point over the same services as REST: the same privacy, visibility and block rules, the same errors, transactions, counters, notifications and cache invalidation. Text only: attachments stay on REST.
+
+- **Transport**: `POST /graphql` with `Content-Type: application/json` and a body `{ "query", "variables"?, "operationName"? }`. Any other content type is a 415 (so a plain HTML form can't post to it), and `GET /graphql` is not mounted (404). Never cached. Introspection is off in production.
+- **Auth**: the same access token as REST, `Authorization: Bearer <token>` or the `access_token` cookie. Without a token, public queries run anonymously and protected fields fail with `UNAUTHENTICATED`. A token that is present but invalid fails the whole request with **HTTP 401** and the REST codes (`TOKEN_EXPIRED`, `INVALID_TOKEN`, `SESSION_REVOKED`, `ACCOUNT_NOT_FOUND`), so a client refreshes exactly as it does for REST.
+- **Limits**: 300 requests per minute per IP on the endpoint (429 + `Retry-After`). `createPost` and `createComment` share their REST buckets (`create-post` 30/hour, `create-comment` 120/hour per user). A query can be at most 6 levels deep, have at most 10 root fields and 200 fields in total; `limit` is at most 50 (10 on `Comment.replies`).
+
+### Errors
+
+Every error is `{ message, path?, locations?, extensions: { code, status, details?, correlationId } }`, where `status` is the status REST would answer and `code` is the REST code (`POST_NOT_FOUND`, `VALIDATION_ERROR` with `details.issues = [{ path, message }]`, `RATE_LIMITED` with `details.retryAfterSeconds`, …). Unexpected errors are `INTERNAL_ERROR` with the message `"Something went wrong"` and no details.
+
+| Case | HTTP | Body |
+| --- | --- | --- |
+| Resolver error (`UNAUTHENTICATED`, `POST_NOT_FOUND`, `RATE_LIMITED`, …) | 200 | `data` with `null` for the failed field + `errors[]`. One failing root field doesn't remove the others |
+| Syntax error / invalid query (unknown field, depth, size, literal `limit`) | 400 with `Accept: application/graphql-response+json`, 200 with `Accept: application/json` | `errors[]` with `GRAPHQL_PARSE_FAILED` / `GRAPHQL_VALIDATION_FAILED`, no `data` |
+| Missing `query`, bad `variables` | 400 | `BAD_REQUEST` |
+| Malformed JSON / body over 100 KB | 400 / 413 | `INVALID_JSON` / `PAYLOAD_TOO_LARGE` |
+| Present but invalid token | 401 | the token code |
+| Endpoint rate limit | 429 | `RATE_LIMITED` + `Retry-After` |
+
+### Operations
+
+| Operation | Auth | Error codes (besides `VALIDATION_ERROR` and `INTERNAL_ERROR`) |
+| --- | --- | --- |
+| `me: Me` | required | `UNAUTHENTICATED`, `USER_NOT_FOUND` |
+| `user(id)`, `userByUserName(userName): Profile` | public | `USER_NOT_FOUND`, `YOU_BLOCKED_USER` |
+| `Profile.posts(page, limit)`, `userPosts(userId, page, limit): PostPage` | public | `USER_NOT_FOUND`, `YOU_BLOCKED_USER`, `PRIVATE_ACCOUNT` |
+| `post(id): Post` | public | `POST_NOT_FOUND`, `FOLLOWERS_ONLY_POST` |
+| `feed(cursor, limit): PostCursorPage` | required | `UNAUTHENTICATED` |
+| `myPosts(page, limit): PostPage` | required | `UNAUTHENTICATED`, `USER_NOT_FOUND` |
+| `createPost(input: { content, visibility, allowsComments }): Post!` | required | `UNAUTHENTICATED`, `EMPTY_POST`, `RATE_LIMITED` |
+| `updatePost(id, input): Post!` | required | `UNAUTHENTICATED`, `POST_NOT_FOUND`, `NOT_POST_OWNER`, `NOTHING_TO_UPDATE`, `EMPTY_POST` |
+| `deletePost(id): Boolean!` | required | `UNAUTHENTICATED`, `POST_NOT_FOUND`, `NOT_POST_OWNER` |
+| `comments(postId, page, limit, sort): CommentPage` | public | `POST_NOT_FOUND`, `FOLLOWERS_ONLY_POST` |
+| `replies(commentId, page, limit): CommentPage` | public | `COMMENT_NOT_FOUND`, `POST_NOT_FOUND`, `FOLLOWERS_ONLY_POST` |
+| `comment(id): Comment` | public | `COMMENT_NOT_FOUND`, `POST_NOT_FOUND`, `FOLLOWERS_ONLY_POST` |
+| `createComment(input: { postId, content, parentId? }): Comment!` | required | `UNAUTHENTICATED`, `EMPTY_COMMENT`, `POST_NOT_FOUND`, `FOLLOWERS_ONLY_POST`, `COMMENTS_DISABLED`, `COMMENT_NOT_FOUND` (parent missing, hidden by a block, or on another post), `RATE_LIMITED` |
+| `updateComment(id, input: { content, removeAttachment }): Comment!` | required | `UNAUTHENTICATED`, `COMMENT_NOT_FOUND`, `POST_NOT_FOUND`, `NOT_COMMENT_OWNER`, `NOTHING_TO_UPDATE`, `EMPTY_COMMENT` |
+| `deleteComment(id): Boolean!` | required | `UNAUTHENTICATED`, `COMMENT_NOT_FOUND`, `CANNOT_DELETE_COMMENT` |
+| `notifications(cursor, limit): NotificationCursorPage` | required | `UNAUTHENTICATED` |
+| `unseenNotificationsCount: Int` | required | `UNAUTHENTICATED` |
+| `markNotificationSeen(id): MarkSeenResult!` | required | `UNAUTHENTICATED`, `NOTIFICATION_NOT_FOUND` |
+| `markAllNotificationsSeen: Int!` (how many were marked) | required | `UNAUTHENTICATED` |
+| `deleteNotification(id): Boolean!` | required | `UNAUTHENTICATED`, `NOTIFICATION_NOT_FOUND` |
+
+`Comment.replies(limit: Int = 3)` returns the first replies of a top-level comment, oldest first, loaded for the whole page in one query; it is always empty on a reply. `Notification.isSeen` is the stored `isRead`. Enums are UPPER_CASE (`PUBLIC`, `FOLLOWERS`, `ONLY_ME`, `NEWEST`, `OLDEST`, …). Paged lists return `pageInfo { page limit total totalPages hasNextPage }`; the feed and notifications return `nextCursor` and `hasNextPage`.
+
+### Examples
+
+Reply to a comment (a reply to a reply attaches to the top-level comment and sets `replyTo`):
+
+```graphql
+mutation Reply($input: CreateCommentInput!) {
+  createComment(input: $input) { id parentId content replyTo { userName } author { userName } createdAt }
+}
+# variables: { "input": { "postId": "665f…", "parentId": "6660…", "content": "Agreed!" } }
+```
+
+Comments with their first replies:
+
+```graphql
+query Comments($postId: ID!) {
+  comments(postId: $postId, page: 1, limit: 20, sort: NEWEST) {
+    items {
+      id content repliesCount canDelete author { userName profilePicture }
+      replies(limit: 3) { id content replyTo { userName } author { userName } }
+    }
+    pageInfo { page total hasNextPage }
+  }
+}
+```
+
+Notifications with `isSeen`, then mark them all seen:
+
+```graphql
+query Notifications($cursor: String) {
+  unseenNotificationsCount
+  notifications(cursor: $cursor, limit: 20) {
+    items { id type isSeen createdAt targetType targetId postId sender { userName } }
+    nextCursor
+    hasNextPage
+  }
+}
+
+mutation { markAllNotificationsSeen }
+```
+
+From PowerShell:
+
+```powershell
+Invoke-RestMethod -Method Post -Uri http://localhost:3000/graphql -ContentType "application/json" -Headers @{ Authorization = "Bearer $env:TOKEN" } -Body '{"query":"{ unseenNotificationsCount }"}'
+```
+
 ## Response cache
 
 Some GET endpoints are cached in Redis per viewer (anonymous viewers share one entry per URL). Every response from a cached endpoint carries `X-Cache: HIT` or `X-Cache: MISS`; any other endpoint sends no `X-Cache` header, and neither does a cached endpoint while Redis is down. Only `200` responses without `Set-Cookie` and at most 256 KB are stored. A change that affects a response (profile, follow, friend, block, post, comment or reply) invalidates it at once, so the TTL is only an upper bound.
@@ -127,7 +221,7 @@ Some GET endpoints are cached in Redis per viewer (anonymous viewers share one e
 | GET `/api/posts/:postId`, `/api/posts/:postId/comments` | 60s |
 | GET `/api/comments/:commentId`, `/api/comments/:commentId/replies` | 60s |
 
-Never cached: `/api/auth/*`, `/api/users/me*`, search, `/api/users/username/:userName`, `/api/users/:userId/posts`, `/api/users/:userId/friendship`, `/api/feed`, `/api/friends*`, `/api/blocks`, `/api/notifications/*`, `/health`, the webhook and every non-GET route.
+Never cached: `/api/auth/*`, `/api/users/me*`, search, `/api/users/username/:userName`, `/api/users/:userId/posts`, `/api/users/:userId/friendship`, `/api/feed`, `/api/friends*`, `/api/blocks`, `/api/notifications/*`, `/health`, the webhook, `/graphql` and every non-GET route.
 
 ## S3 upload trigger (Lambda)
 

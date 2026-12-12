@@ -38,9 +38,11 @@ export const phoneNumberSchema = z
     .trim()
     .regex(/^\+?[0-9]{8,15}$/, "Invalid phone number");
 
+export const MAX_PAGE_LIMIT = 50;
+
 export const paginationSchema = z.object({
     page: z.coerce.number().int().min(1).default(1),
-    limit: z.coerce.number().int().min(1).max(50).default(20),
+    limit: z.coerce.number().int().min(1).max(MAX_PAGE_LIMIT).default(20),
 });
 
 export const fcmTokenSchema = z.string().trim().min(20, "Invalid device token").max(4096, "Invalid device token");
@@ -60,5 +62,5 @@ export const cursorPaginationSchema = z.object({
             return decoded;
         })
         .optional(),
-    limit: z.coerce.number().int().min(1).max(50).default(20),
+    limit: z.coerce.number().int().min(1).max(MAX_PAGE_LIMIT).default(20),
 });

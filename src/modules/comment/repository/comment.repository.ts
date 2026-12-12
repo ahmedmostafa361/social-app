@@ -1,4 +1,4 @@
-import type { ClientSession, HydratedDocument, Types } from "mongoose";
+import type { ClientSession, HydratedDocument, PipelineStage, Types } from "mongoose";
 import { injectable } from "tsyringe";
 import { AbstractRepository } from "../../../lib/db/abstract.repository.js";
 import { flooredIncrement } from "../../../lib/db/counters.js";
@@ -68,6 +68,25 @@ export class CommentRepository extends AbstractRepository<IComment> {
             this.model.countDocuments(filter),
         ]);
         return { comments, total };
+    }
+
+    async firstRepliesFor(
+        parentIds: Types.ObjectId[],
+        limit: number,
+        excludeUserIds: Id[] = []
+    ): Promise<Map<string, HydratedDocument<IComment>[]>> {
+        if (parentIds.length === 0) return new Map();
+
+        const pipeline: PipelineStage[] = [
+            { $match: { parentId: { $in: parentIds }, isDeleted: false, ...excludeAuthors(excludeUserIds) } },
+            { $sort: { parentId: 1, createdAt: 1, _id: 1 } },
+            { $group: { _id: "$parentId", replies: { $firstN: { input: "$$ROOT", n: limit } } } },
+        ];
+        const groups = await this.model.aggregate<{ _id: Types.ObjectId; replies: IComment[] }>(pipeline);
+
+        return new Map(
+            groups.map((group) => [String(group._id), group.replies.map((reply) => this.model.hydrate(reply))])
+        );
     }
 
     async addReply(parentId: Id, session?: ClientSession): Promise<boolean> {

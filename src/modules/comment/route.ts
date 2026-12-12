@@ -1,5 +1,6 @@
 import { Router } from "express";
 import type { DependencyContainer } from "tsyringe";
+import { RATE_LIMITS } from "../../lib/config/constants.js";
 import { TOKENS } from "../../lib/di/tokens.js";
 import { uploadFiles } from "../../lib/media/multer.js";
 import type { AuthGuard } from "../../lib/middleware/auth.guard.js";
@@ -24,7 +25,7 @@ export function buildPostCommentRouter(container: DependencyContainer): Router {
     const limiter = container.resolve<RateLimiter>(TOKENS.utils.RateLimiter);
     const responseCache = container.resolve<ResponseCache>(TOKENS.utils.ResponseCache);
 
-    const commentLimit = limiter.limit({ name: "create-comment", windowSeconds: 3600, max: 120 });
+    const commentLimit = limiter.limit(RATE_LIMITS.createComment);
     const uploadImage = uploadFiles({ field: "attachment", maxCount: 1, kinds: ["image"] });
     const cacheComments = responseCache.withCache({ name: "post-comments", ttl: 60, scope: commentController.postCacheScope });
 
@@ -41,7 +42,7 @@ export function buildCommentRouter(container: DependencyContainer): Router {
     const limiter = container.resolve<RateLimiter>(TOKENS.utils.RateLimiter);
     const responseCache = container.resolve<ResponseCache>(TOKENS.utils.ResponseCache);
 
-    const commentLimit = limiter.limit({ name: "create-comment", windowSeconds: 3600, max: 120 });
+    const commentLimit = limiter.limit(RATE_LIMITS.createComment);
     const uploadImage = uploadFiles({ field: "attachment", maxCount: 1, kinds: ["image"] });
     const cacheComment = responseCache.withCache({ name: "comment", ttl: 60, scope: commentController.commentCacheScope });
     const cacheReplies = responseCache.withCache({ name: "comment-replies", ttl: 60, scope: commentController.commentCacheScope });

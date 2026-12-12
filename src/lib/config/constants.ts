@@ -17,3 +17,9 @@ export const SUGGESTIONS_LIMIT = Object.freeze({
     default: 10,
     max: 30,
 });
+
+export const RATE_LIMITS = Object.freeze({
+    createPost: Object.freeze({ name: "create-post", windowSeconds: 3600, max: 30 }),
+    createComment: Object.freeze({ name: "create-comment", windowSeconds: 3600, max: 120 }),
+    graphql: Object.freeze({ name: "graphql", windowSeconds: 60, max: 300 }),
+});

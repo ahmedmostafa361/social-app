@@ -53,6 +53,12 @@ export const userIdParamsSchema = z.object({
     userId: objectIdSchema("user id"),
 });
 
+export const userIdArgsSchema = z.object({
+    id: objectIdSchema("user id"),
+});
+
+export const userPostsArgsSchema = paginationSchema.extend(userIdParamsSchema.shape);
+
 export const userNameParamsSchema = z.object({
     userName: userNameSchema,
 });

@@ -15,13 +15,21 @@ export interface AuthUser {
     userName: string;
 }
 
+export interface AuthSession {
+    user: AuthUser;
+    expiresAt: Date;
+}
+
 interface AccessTokenPayload {
     sub?: string;
     sid?: string;
     type?: string;
+    exp?: number;
 }
 
-const extractAccessToken = (req: Request): string | undefined => {
+const NO_EXPIRY = new Date(8.64e15);
+
+export const extractAccessToken = (req: Request): string | undefined => {
     const header = req.headers.authorization;
     if (typeof header === "string" && header.startsWith("Bearer ")) {
         const token = header.slice(7).trim();
@@ -32,7 +40,7 @@ const extractAccessToken = (req: Request): string | undefined => {
     return typeof cookie === "string" && cookie ? cookie : undefined;
 };
 
-const decodeAccessToken = (token: string): { sub: string; sid: string } => {
+const decodeAccessToken = (token: string): { sub: string; sid: string; expiresAt: Date } => {
     let payload: AccessTokenPayload;
     try {
         payload = verifyToken<AccessTokenPayload>(token, env.tokens.accessSecret);
@@ -47,7 +55,11 @@ const decodeAccessToken = (token: string): { sub: string; sid: string } => {
         throw new AppError("Invalid access token", 401, { code: "INVALID_TOKEN" });
     }
 
-    return { sub: payload.sub, sid: payload.sid };
+    return {
+        sub: payload.sub,
+        sid: payload.sid,
+        expiresAt: typeof payload.exp === "number" ? new Date(payload.exp * 1000) : NO_EXPIRY,
+    };
 };
 
 @injectable()
@@ -57,8 +69,8 @@ export class AuthGuard {
         @inject(TOKENS.repositories.User) private readonly users: UserRepository
     ) {}
 
-    private async resolveUser(token: string): Promise<AuthUser> {
-        const { sub, sid } = decodeAccessToken(token);
+    async authenticate(token: string): Promise<AuthSession> {
+        const { sub, sid, expiresAt } = decodeAccessToken(token);
 
         const [sessionActive, user] = await Promise.all([
             this.sessions.isActive(sid, sub),
@@ -73,11 +85,18 @@ export class AuthGuard {
         }
 
         return {
-            userId: String(user._id),
-            sessionId: sid,
-            email: user.email,
-            userName: user.userName,
+            user: {
+                userId: String(user._id),
+                sessionId: sid,
+                email: user.email,
+                userName: user.userName,
+            },
+            expiresAt,
         };
+    }
+
+    isSessionActive(user: AuthUser): Promise<boolean> {
+        return this.sessions.isActive(user.sessionId, user.userId);
     }
 
     required = async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
@@ -88,7 +107,7 @@ export class AuthGuard {
         }
 
         try {
-            req.user = await this.resolveUser(token);
+            req.user = (await this.authenticate(token)).user;
             next();
         } catch (error) {
             next(error);
@@ -103,7 +122,7 @@ export class AuthGuard {
         }
 
         try {
-            req.user = await this.resolveUser(token);
+            req.user = (await this.authenticate(token)).user;
             next();
         } catch (error) {
             next(error);

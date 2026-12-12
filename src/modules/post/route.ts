@@ -1,5 +1,6 @@
 import { Router } from "express";
 import type { DependencyContainer } from "tsyringe";
+import { RATE_LIMITS } from "../../lib/config/constants.js";
 import { TOKENS } from "../../lib/di/tokens.js";
 import { uploadFiles } from "../../lib/media/multer.js";
 import type { AuthGuard } from "../../lib/middleware/auth.guard.js";
@@ -31,7 +32,7 @@ export function buildPostRouter(container: DependencyContainer): Router {
     const cacheMine = responseCache.withCache({ name: "posts-mine", ttl: 60, scope: postController.ownPostsCacheScope });
     const cachePost = responseCache.withCache({ name: "post", ttl: 60, scope: postController.postCacheScope });
 
-    const createLimit = limiter.limit({ name: "create-post", windowSeconds: 3600, max: 30 });
+    const createLimit = limiter.limit(RATE_LIMITS.createPost);
     const uploadMedia = uploadFiles({
         field: "attachments",
         maxCount: POST_LIMITS.maxAttachments,
