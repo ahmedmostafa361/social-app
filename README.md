@@ -48,6 +48,7 @@ MongoDB must be running. Uploads go to S3 (`S3_*` variables). Push notifications
 | GET | `/suggestions?limit=` | People followed by people you follow, then popular users |
 | GET | `/username/:userName` | Profile by username |
 | GET | `/:userId` | Profile by id |
+| GET | `/:userId/posts?page=&limit=` | Posts of one user, newest first, page-based, not cached. Optional auth. The owner sees everything, including `only_me`. An accepted follower or a friend sees `public` and `followers` posts. Anyone else (and anonymous) sees `public` posts of a public account; a private account gives 403 `PRIVATE_ACCOUNT`. Unknown, deleted or unverified user: 404 `USER_NOT_FOUND`. They blocked you: 404 `USER_NOT_FOUND`. You blocked them: 403 `YOU_BLOCKED_USER` |
 | GET | `/:userId/followers`, `/:userId/following` | Hidden for private accounts unless you follow them |
 | POST / DELETE | `/:userId/follow` | Follow (or request if private) / unfollow (or cancel request) |
 | PATCH / DELETE | `/me/profile-picture` | PATCH: upload with multipart field `image` (jpg, png, webp, gif, max 5MB). DELETE: remove |
@@ -69,6 +70,12 @@ Create and update accept JSON, or `multipart/form-data` with up to 4 files in th
 | GET | `/:postId` | One post. Followers-only posts and posts by private accounts need an accepted follow |
 | PATCH | `/:postId` | Owner only. Same fields, plus new `attachments` and `removeAttachments` (attachment ids) |
 | DELETE | `/:postId` | Owner only. Also deletes its comments and files |
+
+## Feed — `/api/feed`
+
+| Method | Path | Description |
+| --- | --- | --- |
+| GET | `/?cursor=&limit=` | Auth required. Home feed, newest first, limit 1..50 (default 20), never cached. Shows your own posts (any visibility) and the `public` and `followers` posts of users you follow (accepted only) and of your friends, private accounts included. Blocked users (either direction) and inactive users are left out. `data`: `PostView[]`, `pagination`: `{ nextCursor, hasNextPage }`. Send `nextCursor` back as `cursor`. A malformed cursor is a 400 `VALIDATION_ERROR` with `details.issues[0].path = "cursor"` |
 
 ## Notifications — `/api/notifications`
 

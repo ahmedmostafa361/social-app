@@ -2,7 +2,9 @@ import type { ClientSession, HydratedDocument, Types, UpdateQuery } from "mongoo
 import { injectable } from "tsyringe";
 import { AbstractRepository } from "../../../lib/db/abstract.repository.js";
 import { flooredIncrement } from "../../../lib/db/counters.js";
+import { cursorFilter, type Cursor } from "../../../lib/utils/cursor.js";
 import { skipFor } from "../../../lib/utils/pagination.js";
+import { PostVisibility } from "../enum/enum.js";
 import { Post, type IPost } from "../model/post.model.js";
 
 type Id = Types.ObjectId | string;
@@ -20,14 +22,34 @@ export class PostRepository extends AbstractRepository<IPost> {
     async listByUser(
         userId: Id,
         page: number,
-        limit: number
+        limit: number,
+        visibilities?: PostVisibility[]
     ): Promise<{ posts: HydratedDocument<IPost>[]; total: number }> {
-        const filter = { userId, isDeleted: false };
+        const filter = { userId, isDeleted: false, ...(visibilities ? { visibility: { $in: visibilities } } : {}) };
         const [posts, total] = await Promise.all([
             this.model.find(filter).sort({ createdAt: -1, _id: -1 }).skip(skipFor(page, limit)).limit(limit),
             this.model.countDocuments(filter),
         ]);
         return { posts, total };
+    }
+
+    feedFilter(viewerId: Id, authorIds: Types.ObjectId[], cursor: Cursor | undefined): Record<string, unknown> {
+        return {
+            userId: { $in: authorIds },
+            isDeleted: false,
+            ...(cursor ? { createdAt: { $lte: cursor.createdAt } } : {}),
+            $and: [
+                { $or: [{ userId: viewerId }, { visibility: { $in: [PostVisibility.PUBLIC, PostVisibility.FOLLOWERS] } }] },
+                cursorFilter(cursor),
+            ],
+        };
+    }
+
+    feedQuery(viewerId: Id, authorIds: Types.ObjectId[], cursor: Cursor | undefined, limit: number) {
+        return this.model
+            .find(this.feedFilter(viewerId, authorIds, cursor))
+            .sort({ createdAt: -1, _id: -1 })
+            .limit(limit + 1);
     }
 
     async updateOwned(postId: Id, userId: Id, update: UpdateQuery<IPost>): Promise<HydratedDocument<IPost> | null> {

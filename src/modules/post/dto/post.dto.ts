@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { formArray, formBoolean } from "../../../lib/validation/form-data.js";
-import { objectIdSchema, paginationSchema } from "../../../lib/validation/validation.js";
+import { cursorPaginationSchema, objectIdSchema, paginationSchema } from "../../../lib/validation/validation.js";
 import { PostVisibility } from "../enum/enum.js";
 import { POST_LIMITS } from "../model/post.model.js";
 
@@ -30,7 +30,7 @@ export const postIdParamsSchema = z.object({
     postId: objectIdSchema("post id"),
 });
 
-export { paginationSchema };
+export { cursorPaginationSchema, paginationSchema };
 
 export type CreatePostDto = z.output<typeof createPostSchema>;
 export type UpdatePostDto = z.output<typeof updatePostSchema>;

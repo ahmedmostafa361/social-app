@@ -4,12 +4,30 @@ import { TOKENS } from "../../../lib/di/tokens.js";
 import { currentUser } from "../../../lib/middleware/auth.guard.js";
 import { uploadedFiles } from "../../../lib/media/multer.js";
 import { input } from "../../../lib/validation/validate.middleware.js";
-import { createPostSchema, paginationSchema, postIdParamsSchema, updatePostSchema } from "../dto/post.dto.js";
+import { userIdParamsSchema } from "../../user/dto/user.dto.js";
+import { createPostSchema, cursorPaginationSchema, paginationSchema, postIdParamsSchema, updatePostSchema } from "../dto/post.dto.js";
+import type { FeedService } from "../service/feed.service.js";
 import type { PostService } from "../service/post.service.js";
 
 @injectable()
 export class PostController {
-    constructor(@inject(TOKENS.services.Post) private readonly posts: PostService) {}
+    constructor(
+        @inject(TOKENS.services.Post) private readonly posts: PostService,
+        @inject(TOKENS.services.Feed) private readonly feeds: FeedService
+    ) {}
+
+    feed = async (req: Request, res: Response): Promise<void> => {
+        const query = input(req, "query", cursorPaginationSchema);
+        const { items, nextCursor, hasNextPage } = await this.feeds.list(currentUser(req).userId, query);
+        res.status(200).json({ message: "Feed", success: true, data: items, pagination: { nextCursor, hasNextPage } });
+    };
+
+    listOfUser = async (req: Request, res: Response): Promise<void> => {
+        const { userId } = input(req, "params", userIdParamsSchema);
+        const { page, limit } = input(req, "query", paginationSchema);
+        const { posts, pagination } = await this.posts.listOfUser(req.user?.userId, userId, page, limit);
+        res.status(200).json({ message: "Posts", success: true, data: posts, pagination });
+    };
 
     create = async (req: Request, res: Response): Promise<void> => {
         const data = input(req, "body", createPostSchema);

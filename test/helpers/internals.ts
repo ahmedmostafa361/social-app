@@ -1,3 +1,4 @@
+import { Types } from "mongoose";
 import type { DependencyContainer } from "tsyringe";
 import { assertTransactionsSupported, connectDB } from "../../src/lib/db/connection.js";
 import { TOKENS } from "../../src/lib/di/tokens.js";
@@ -45,5 +46,20 @@ export async function searchQueryPlan(container: DependencyContainer, query: str
 
 export async function searchPlan(prefix: string): Promise<string> {
     const plan = await models.User.find(buildSearchFilter(`^${prefix}`, [])).explain("queryPlanner");
+    return JSON.stringify(plan);
+}
+
+export async function feedPlan(container: DependencyContainer, viewerId: string, authorIds: string[]): Promise<string> {
+    const { posts } = repositories(container);
+    const ids = authorIds.map((id) => new Types.ObjectId(id));
+    const plan = await posts.feedQuery(viewerId, ids, undefined, 20).explain("queryPlanner");
+    return JSON.stringify(plan);
+}
+
+export async function feedPlanWithCursor(container: DependencyContainer, viewerId: string, authorIds: string[]): Promise<string> {
+    const { posts } = repositories(container);
+    const ids = authorIds.map((id) => new Types.ObjectId(id));
+    const cursor = { createdAt: new Date(), id: String(new Types.ObjectId()) };
+    const plan = await posts.feedQuery(viewerId, ids, cursor, 20).explain("queryPlanner");
     return JSON.stringify(plan);
 }

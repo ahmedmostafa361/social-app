@@ -78,6 +78,6 @@ postSchema.pre("validate", function () {
     }
 });
 
-postSchema.index({ userId: 1, isDeleted: 1, createdAt: -1 });
+postSchema.index({ userId: 1, isDeleted: 1, createdAt: -1, _id: -1 });
 
 export const Post = model<IPost>("Post", postSchema);

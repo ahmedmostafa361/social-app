@@ -27,6 +27,7 @@ export const TOKENS = {
         Follow: Symbol("services.Follow"),
         ProfilePicture: Symbol("services.ProfilePicture"),
         Post: Symbol("services.Post"),
+        Feed: Symbol("services.Feed"),
         Comment: Symbol("services.Comment"),
         Push: Symbol("services.Push"),
         Session: Symbol("services.Session"),

@@ -117,6 +117,14 @@ export class FollowRepository extends AbstractRepository<IFollow> {
         return new Map(rows.map((row) => [String(row.following), row.status]));
     }
 
+    async findAcceptedFollowingIds(userId: UserId): Promise<Types.ObjectId[]> {
+        const rows = await this.model
+            .find({ follower: userId, status: FollowStatus.ACCEPTED })
+            .select("following")
+            .lean<{ following: Types.ObjectId }[]>();
+        return rows.map((row) => row.following);
+    }
+
     async findConnectedIds(userId: UserId): Promise<Types.ObjectId[]> {
         const rows = await this.model.find({ follower: userId }).select("following").lean<{ following: Types.ObjectId }[]>();
         return rows.map((row) => row.following);

@@ -90,6 +90,15 @@ export class UserRepository extends AbstractRepository<IUser> {
             .lean<PublicUserRow[]>();
     }
 
+    async findActiveIds(ids: UserId[]): Promise<Types.ObjectId[]> {
+        if (ids.length === 0) return [];
+        const rows = await this.model
+            .find({ _id: { $in: ids }, isDeleted: false, isVerified: true })
+            .select("_id")
+            .lean<{ _id: Types.ObjectId }[]>();
+        return rows.map((row) => row._id);
+    }
+
     async findPublicByIds(ids: Types.ObjectId[]): Promise<PublicUserRow[]> {
         return this.model
             .find({ _id: { $in: ids }, isDeleted: false, isVerified: true })

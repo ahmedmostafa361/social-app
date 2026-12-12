@@ -23,6 +23,7 @@ import { NotificationService } from "../../modules/notification/service/notifica
 import { PushService } from "../../modules/notification/service/push.service.js";
 import { PostController } from "../../modules/post/controller/post.controller.js";
 import { PostRepository } from "../../modules/post/repository/post.repository.js";
+import { FeedService } from "../../modules/post/service/feed.service.js";
 import { PostService } from "../../modules/post/service/post.service.js";
 import { UserController } from "../../modules/user/controller/user.controller.js";
 import { UserMapper } from "../../modules/user/mapper/user.mapper.js";
@@ -148,6 +149,7 @@ export function registerDependencies(c: DependencyContainer = container): Depend
     c.registerSingleton(TOKENS.services.Follow, FollowService);
     c.registerSingleton(TOKENS.services.ProfilePicture, ProfilePictureService);
     c.registerSingleton(TOKENS.services.Post, PostService);
+    c.registerSingleton(TOKENS.services.Feed, FeedService);
     c.registerSingleton(TOKENS.services.Comment, CommentService);
     c.registerSingleton(TOKENS.services.Push, PushService);
     c.registerSingleton(TOKENS.services.Session, SessionService);

@@ -45,6 +45,11 @@ export class FriendListRepository extends AbstractRepository<IFriendList> {
         return result.matchedCount > 0;
     }
 
+    async findFriendIds(userId: Id): Promise<Types.ObjectId[]> {
+        const row = await this.model.findOne({ userId }).select("friends").lean<{ friends?: Types.ObjectId[] }>();
+        return row?.friends ?? [];
+    }
+
     async isFriend(userId: Id, friendId: Id): Promise<boolean> {
         return this.exists({ userId, friends: friendId });
     }

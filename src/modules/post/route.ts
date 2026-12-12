@@ -6,9 +6,19 @@ import type { AuthGuard } from "../../lib/middleware/auth.guard.js";
 import type { RateLimiter } from "../../lib/middleware/rate-limit.js";
 import { validate } from "../../lib/validation/validate.middleware.js";
 import { buildPostCommentRouter } from "../comment/route.js";
-import { createPostSchema, paginationSchema, postIdParamsSchema, updatePostSchema } from "./dto/post.dto.js";
+import { createPostSchema, cursorPaginationSchema, paginationSchema, postIdParamsSchema, updatePostSchema } from "./dto/post.dto.js";
 import type { PostController } from "./controller/post.controller.js";
 import { POST_LIMITS } from "./model/post.model.js";
+
+export function buildFeedRouter(container: DependencyContainer): Router {
+    const router = Router();
+    const postController = container.resolve<PostController>(TOKENS.controllers.Post);
+    const { required: authGuard } = container.resolve<AuthGuard>(TOKENS.utils.AuthGuard);
+
+    router.get("/", authGuard, validate({ query: cursorPaginationSchema }), postController.feed);
+
+    return router;
+}
 
 export function buildPostRouter(container: DependencyContainer): Router {
     const router = Router();

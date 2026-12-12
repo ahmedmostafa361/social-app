@@ -4,7 +4,7 @@ import { buildBlockRouter } from "../../src/modules/block/route.js";
 import { buildCommentRouter } from "../../src/modules/comment/route.js";
 import { buildFriendRouter } from "../../src/modules/friend/route.js";
 import { buildNotificationRouter } from "../../src/modules/notification/route.js";
-import { buildPostRouter } from "../../src/modules/post/route.js";
+import { buildFeedRouter, buildPostRouter } from "../../src/modules/post/route.js";
 import { buildUserRouter } from "../../src/modules/user/route.js";
 import type { InputPart } from "../../src/lib/validation/validate.middleware.js";
 
@@ -45,6 +45,7 @@ export function routeTable(container: DependencyContainer): RouteInfo[] {
         ["/auth", buildAuthRouter(container) as never],
         ["/users", buildUserRouter(container) as never],
         ["/posts", buildPostRouter(container) as never],
+        ["/feed", buildFeedRouter(container) as never],
         ["/comments", buildCommentRouter(container) as never],
         ["/friends", buildFriendRouter(container) as never],
         ["/blocks", buildBlockRouter(container) as never],

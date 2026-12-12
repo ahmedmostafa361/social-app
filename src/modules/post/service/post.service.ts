@@ -11,7 +11,7 @@ import type { NotificationService } from "../../notification/service/notificatio
 import type { UserMapper } from "../../user/mapper/user.mapper.js";
 import type { UserRepository } from "../../user/repository/user.repository.js";
 import type { AccessService } from "../../user/service/access.service.js";
-import { userNotFound } from "../../user/errors.js";
+import { privateAccount, userNotFound } from "../../user/errors.js";
 import type { CreatePostDto, UpdatePostDto } from "../dto/post.dto.js";
 import { PostVisibility } from "../enum/enum.js";
 import {
@@ -149,6 +149,35 @@ export class PostService {
 
         return {
             posts: await Promise.all(posts.map((post) => this.toView(post, author, userId))),
+            pagination: buildPagination(page, limit, total),
+        };
+    }
+
+    async listOfUser(
+        viewerId: string | undefined,
+        userId: string,
+        page: number,
+        limit: number
+    ): Promise<{ posts: PostView[]; pagination: Pagination }> {
+        const target = await this.users.findActiveById(userId);
+        if (!target || !target.isVerified) throw userNotFound();
+
+        let visibilities: PostVisibility[] | undefined;
+        if (!sameId(target._id, viewerId)) {
+            if (viewerId) await this.access.assertNotBlocked(viewerId, target._id);
+            const inAudience = viewerId !== undefined && (await this.access.canSeeAudienceContent(viewerId, target._id));
+            if (inAudience) visibilities = [PostVisibility.PUBLIC, PostVisibility.FOLLOWERS];
+            else if (target.settings.isPrivate) throw privateAccount();
+            else visibilities = [PostVisibility.PUBLIC];
+        }
+
+        const [author, { posts, total }] = await Promise.all([
+            this.mapper.toPublicUser(target),
+            this.posts.listByUser(target._id, page, limit, visibilities),
+        ]);
+
+        return {
+            posts: await Promise.all(posts.map((post) => this.toView(post, author, viewerId))),
             pagination: buildPagination(page, limit, total),
         };
     }

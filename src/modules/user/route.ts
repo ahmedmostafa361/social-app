@@ -7,6 +7,7 @@ import type { RateLimiter } from "../../lib/middleware/rate-limit.js";
 import { uploadWebhookGuard } from "../../lib/middleware/webhook.guard.js";
 import { validate } from "../../lib/validation/validate.middleware.js";
 import type { FriendController } from "../friend/controller/friend.controller.js";
+import type { PostController } from "../post/controller/post.controller.js";
 import type { UserController } from "./controller/user.controller.js";
 import {
     changePasswordSchema,
@@ -26,6 +27,7 @@ export function buildUserRouter(container: DependencyContainer): Router {
     const router = Router();
     const userController = container.resolve<UserController>(TOKENS.controllers.User);
     const friendController = container.resolve<FriendController>(TOKENS.controllers.Friend);
+    const postController = container.resolve<PostController>(TOKENS.controllers.Post);
     const { required: authGuard, optional: optionalGuard } = container.resolve<AuthGuard>(TOKENS.utils.AuthGuard);
     const limiter = container.resolve<RateLimiter>(TOKENS.utils.RateLimiter);
 
@@ -65,6 +67,7 @@ export function buildUserRouter(container: DependencyContainer): Router {
     router.get("/:userId", optionalGuard, validate({ params: userIdParamsSchema }), userController.getProfileById);
     router.get("/:userId/followers", optionalGuard, validate({ params: userIdParamsSchema, query: paginationSchema }), userController.followers);
     router.get("/:userId/following", optionalGuard, validate({ params: userIdParamsSchema, query: paginationSchema }), userController.following);
+    router.get("/:userId/posts", optionalGuard, validate({ params: userIdParamsSchema, query: paginationSchema }), postController.listOfUser);
     router.get("/:userId/friends", optionalGuard, validate({ params: userIdParamsSchema, query: paginationSchema }), friendController.listOf);
     router.get("/:userId/friendship", authGuard, validate({ params: userIdParamsSchema }), friendController.friendship);
     router.get("/:userId/mutual-friends", authGuard, validate({ params: userIdParamsSchema }), friendController.mutualFriends);

@@ -25,6 +25,7 @@ describe("validation: bad ObjectId params give 400 VALIDATION_ERROR with details
         ["get", `/api/users/${BAD}`, "userId", "Invalid user id"],
         ["get", `/api/users/${BAD}/followers`, "userId", "Invalid user id"],
         ["get", `/api/users/${BAD}/following`, "userId", "Invalid user id"],
+        ["get", `/api/users/${BAD}/posts`, "userId", "Invalid user id"],
         ["post", `/api/users/${BAD}/follow`, "userId", "Invalid user id"],
         ["delete", `/api/users/${BAD}/follow`, "userId", "Invalid user id"],
         ["delete", `/api/users/me/followers/${BAD}`, "userId", "Invalid user id"],
