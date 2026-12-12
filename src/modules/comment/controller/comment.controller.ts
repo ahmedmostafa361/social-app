@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import { inject, injectable } from "tsyringe";
+import { cacheVersion } from "../../../lib/cache/response-cache.js";
 import { TOKENS } from "../../../lib/di/tokens.js";
 import { currentUser } from "../../../lib/middleware/auth.guard.js";
 import { uploadedFiles } from "../../../lib/media/multer.js";
@@ -18,6 +19,23 @@ import type { CommentService } from "../service/comment.service.js";
 @injectable()
 export class CommentController {
     constructor(@inject(TOKENS.services.Comment) private readonly comments: CommentService) {}
+
+    postCacheScope = async (req: Request): Promise<string[]> => {
+        const { postId } = input(req, "params", postIdParamsSchema);
+        const authorId = await this.comments.postAuthorIdOf(postId);
+        return [cacheVersion.post(postId), ...(authorId ? [cacheVersion.user(authorId)] : [])];
+    };
+
+    commentCacheScope = async (req: Request): Promise<string[]> => {
+        const { commentId } = input(req, "params", commentIdParamsSchema);
+        const target = await this.comments.cacheTargetOf(commentId);
+        if (!target) return [cacheVersion.comment(commentId)];
+        return [
+            cacheVersion.comment(commentId),
+            cacheVersion.post(target.postId),
+            ...(target.postAuthorId ? [cacheVersion.user(target.postAuthorId)] : []),
+        ];
+    };
 
     create = async (req: Request, res: Response): Promise<void> => {
         const { postId } = input(req, "params", postIdParamsSchema);

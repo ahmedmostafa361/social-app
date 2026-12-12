@@ -1,5 +1,6 @@
 import type { HydratedDocument, Types } from "mongoose";
 import { inject, injectable } from "tsyringe";
+import { cacheVersion, type ResponseCache } from "../../../lib/cache/response-cache.js";
 import { TOKENS } from "../../../lib/di/tokens.js";
 import { badRequest } from "../../../lib/errors/app.error.js";
 import type { AttachmentView, NewAttachment } from "../../../lib/media/media.js";
@@ -11,7 +12,7 @@ import type { NotificationService } from "../../notification/service/notificatio
 import type { UserMapper } from "../../user/mapper/user.mapper.js";
 import type { UserRepository } from "../../user/repository/user.repository.js";
 import type { AccessService } from "../../user/service/access.service.js";
-import { privateAccount, userNotFound } from "../../user/errors.js";
+import { privateAccountPosts, userNotFound } from "../../user/errors.js";
 import type { CreatePostDto, UpdatePostDto } from "../dto/post.dto.js";
 import { PostVisibility } from "../enum/enum.js";
 import {
@@ -61,8 +62,14 @@ export class PostService {
         @inject(TOKENS.repositories.Comment) private readonly comments: CommentRepository,
         @inject(TOKENS.services.Notification) private readonly notifications: NotificationService,
         @inject(TOKENS.utils.Media) private readonly media: MediaService,
-        @inject(TOKENS.utils.UserMapper) private readonly mapper: UserMapper
+        @inject(TOKENS.utils.UserMapper) private readonly mapper: UserMapper,
+        @inject(TOKENS.utils.ResponseCache) private readonly responseCache: ResponseCache
     ) {}
+
+    async authorIdOf(postId: string): Promise<string | null> {
+        const authorId = await this.posts.findAuthorId(postId);
+        return authorId ? String(authorId) : null;
+    }
 
     async toView(post: HydratedDocument<IPost>, author: PublicUser, viewerId: string | undefined): Promise<PostView> {
         return {
@@ -130,6 +137,7 @@ export class PostService {
                 allowsComments: data.allowsComments,
                 attachments: attachments as unknown as IPost["attachments"],
             });
+            this.responseCache.bump(cacheVersion.posts(userId));
             return this.toView(post, author, userId);
         } catch (error) {
             this.media.deleteFilesInBackground(attachments.map((item) => item.key));
@@ -167,7 +175,7 @@ export class PostService {
             if (viewerId) await this.access.assertNotBlocked(viewerId, target._id);
             const inAudience = viewerId !== undefined && (await this.access.canSeeAudienceContent(viewerId, target._id));
             if (inAudience) visibilities = [PostVisibility.PUBLIC, PostVisibility.FOLLOWERS];
-            else if (target.settings.isPrivate) throw privateAccount();
+            else if (target.settings.isPrivate) throw privateAccountPosts();
             else visibilities = [PostVisibility.PUBLIC];
         }
 
@@ -233,6 +241,7 @@ export class PostService {
             throw postNotFound();
         }
 
+        this.responseCache.bump(cacheVersion.post(post._id), cacheVersion.posts(userId));
         this.media.deleteFilesInBackground(removed.map((item) => item.key));
         return this.toView(updated, await this.authorOf(userId), userId);
     }
@@ -243,6 +252,7 @@ export class PostService {
         if (!deleted) throw postNotFound();
 
         const commentFiles = await this.comments.softDeleteByPost(post._id);
+        this.responseCache.bump(cacheVersion.post(post._id), cacheVersion.posts(userId));
         this.media.deleteFilesInBackground([...deleted.attachments.map((item) => item.key), ...commentFiles]);
         await this.notifications.removeForPost(post._id);
     }

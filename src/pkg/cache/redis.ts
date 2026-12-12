@@ -61,6 +61,11 @@ export class RedisCacheProvider implements ICacheProvider {
         return this.client.get(this.k(key));
     }
 
+    async getMany(keys: string[]): Promise<(string | null)[]> {
+        if (keys.length === 0) return [];
+        return this.client.mget(...keys.map((key) => this.k(key)));
+    }
+
     async set(key: string, value: string, ttlSeconds?: number): Promise<void> {
         if (ttlSeconds) {
             await this.client.set(this.k(key), value, "EX", ttlSeconds);

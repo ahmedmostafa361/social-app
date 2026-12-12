@@ -23,6 +23,11 @@ export class CommentRepository extends AbstractRepository<IComment> {
         super(Comment);
     }
 
+    async findPostId(commentId: Id): Promise<Types.ObjectId | null> {
+        const row = await this.model.findById(commentId, { _id: 0, postId: 1 }).lean<{ postId: Types.ObjectId }>();
+        return row?.postId ?? null;
+    }
+
     async findActive(commentId: Id): Promise<HydratedDocument<IComment> | null> {
         return this.model.findOne({ _id: commentId, isDeleted: false });
     }

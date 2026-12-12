@@ -15,6 +15,11 @@ export class PostRepository extends AbstractRepository<IPost> {
         super(Post);
     }
 
+    async findAuthorId(postId: Id): Promise<Types.ObjectId | null> {
+        const row = await this.model.findById(postId, { _id: 0, userId: 1 }).lean<{ userId: Types.ObjectId }>();
+        return row?.userId ?? null;
+    }
+
     async findActive(postId: Id): Promise<HydratedDocument<IPost> | null> {
         return this.model.findOne({ _id: postId, isDeleted: false });
     }

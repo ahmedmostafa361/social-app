@@ -1,5 +1,6 @@
 import type { HydratedDocument, Types } from "mongoose";
 import { inject, injectable } from "tsyringe";
+import { cacheVersion, type ResponseCache } from "../../../lib/cache/response-cache.js";
 import { runInTransaction } from "../../../lib/db/transaction.js";
 import { TOKENS } from "../../../lib/di/tokens.js";
 import { AppError } from "../../../lib/errors/app.error.js";
@@ -48,8 +49,13 @@ export class FriendService {
         @inject(TOKENS.services.Follow) private readonly follows: FollowService,
         @inject(TOKENS.services.Notification) private readonly notifications: NotificationService,
         @inject(TOKENS.utils.UserMapper) private readonly mapper: UserMapper,
-        @inject(TOKENS.utils.Background) private readonly background: BackgroundRunner
+        @inject(TOKENS.utils.Background) private readonly background: BackgroundRunner,
+        @inject(TOKENS.utils.ResponseCache) private readonly responseCache: ResponseCache
     ) {}
+
+    private bumpUsers(first: string, second: string): void {
+        this.responseCache.bump(cacheVersion.user(first), cacheVersion.user(second));
+    }
 
     private async getVisibleUser(userId: string): Promise<HydratedDocument<IUser>> {
         const user = await this.users.findActiveById(userId);
@@ -123,10 +129,12 @@ export class FriendService {
                 if (!isDuplicateKey(error)) throw error;
                 continue;
             }
+            this.bumpUsers(me, targetId);
 
             const blocked = this.access.blockError(await this.access.blockDirection(me, targetId));
             if (blocked) {
                 await this.requests.deleteById(created._id);
+                this.bumpUsers(me, targetId);
                 throw blocked;
             }
 
@@ -167,6 +175,7 @@ export class FriendService {
             if (!(await this.lists.addFriend(me, senderId, session))) throw friendLimitReached();
             if (!(await this.lists.addFriend(senderId, me, session))) throw friendLimitReached();
         });
+        this.bumpUsers(me, senderId);
 
         await this.notifications.remove({
             recipientId: me,
@@ -185,6 +194,7 @@ export class FriendService {
 
     async declineRequest(me: string, senderId: string): Promise<void> {
         if (!(await this.requests.deleteFrom(senderId, me))) throw friendRequestNotFound();
+        this.bumpUsers(me, senderId);
         await this.notifications.remove({
             recipientId: me,
             senderId,
@@ -195,6 +205,7 @@ export class FriendService {
 
     async cancelRequest(me: string, receiverId: string): Promise<void> {
         if (!(await this.requests.deleteFrom(me, receiverId))) throw friendRequestNotFound();
+        this.bumpUsers(me, receiverId);
         await this.notifications.remove({
             recipientId: receiverId,
             senderId: me,
@@ -208,6 +219,7 @@ export class FriendService {
             if (!(await this.lists.removeFriend(me, friendId, session))) throw notFriends();
             await this.lists.removeFriend(friendId, me, session);
         });
+        this.bumpUsers(me, friendId);
     }
 
     private async requestItems(

@@ -4,6 +4,7 @@ import { TOKENS } from "../../lib/di/tokens.js";
 import { uploadFiles } from "../../lib/media/multer.js";
 import type { AuthGuard } from "../../lib/middleware/auth.guard.js";
 import type { RateLimiter } from "../../lib/middleware/rate-limit.js";
+import type { ResponseCache } from "../../lib/cache/response-cache.js";
 import { uploadWebhookGuard } from "../../lib/middleware/webhook.guard.js";
 import { validate } from "../../lib/validation/validate.middleware.js";
 import type { FriendController } from "../friend/controller/friend.controller.js";
@@ -30,11 +31,20 @@ export function buildUserRouter(container: DependencyContainer): Router {
     const postController = container.resolve<PostController>(TOKENS.controllers.Post);
     const { required: authGuard, optional: optionalGuard } = container.resolve<AuthGuard>(TOKENS.utils.AuthGuard);
     const limiter = container.resolve<RateLimiter>(TOKENS.utils.RateLimiter);
+    const responseCache = container.resolve<ResponseCache>(TOKENS.utils.ResponseCache);
 
     const searchLimit = limiter.limit({ name: "user-search", windowSeconds: 60, max: 30 });
     const followLimit = limiter.limit({ name: "follow", windowSeconds: 3600, max: 200 });
     const avatarLimit = limiter.limit({ name: "profile-picture", windowSeconds: 3600, max: 20 });
     const uploadAvatar = uploadFiles({ field: "image", maxCount: 1, kinds: ["image"] });
+
+    const userScope = userController.userCacheScope;
+    const cacheProfile = responseCache.withCache({ name: "user-profile", ttl: 120, scope: userScope });
+    const cacheFollowers = responseCache.withCache({ name: "user-followers", ttl: 60, scope: userScope });
+    const cacheFollowing = responseCache.withCache({ name: "user-following", ttl: 60, scope: userScope });
+    const cacheFriends = responseCache.withCache({ name: "user-friends", ttl: 60, scope: userScope });
+    const cacheMutualFriends = responseCache.withCache({ name: "user-mutual-friends", ttl: 120, scope: userScope });
+    const cacheSuggestions = responseCache.withCache({ name: "user-suggestions", ttl: 300, scope: userController.viewerCacheScope });
 
     router.get("/me", authGuard, userController.getMe);
     router.patch("/me", authGuard, validate({ body: updateProfileSchema }), userController.updateMe);
@@ -61,16 +71,16 @@ export function buildUserRouter(container: DependencyContainer): Router {
     router.delete("/me/follow-requests/:userId", authGuard, validate({ params: userIdParamsSchema }), userController.declineRequest);
 
     router.get("/search", optionalGuard, searchLimit, validate({ query: searchUsersSchema }), userController.search);
-    router.get("/suggestions", authGuard, validate({ query: suggestionsSchema }), userController.suggestions);
+    router.get("/suggestions", authGuard, validate({ query: suggestionsSchema }), cacheSuggestions, userController.suggestions);
     router.get("/username/:userName", optionalGuard, validate({ params: userNameParamsSchema }), userController.getProfileByUserName);
 
-    router.get("/:userId", optionalGuard, validate({ params: userIdParamsSchema }), userController.getProfileById);
-    router.get("/:userId/followers", optionalGuard, validate({ params: userIdParamsSchema, query: paginationSchema }), userController.followers);
-    router.get("/:userId/following", optionalGuard, validate({ params: userIdParamsSchema, query: paginationSchema }), userController.following);
+    router.get("/:userId", optionalGuard, validate({ params: userIdParamsSchema }), cacheProfile, userController.getProfileById);
+    router.get("/:userId/followers", optionalGuard, validate({ params: userIdParamsSchema, query: paginationSchema }), cacheFollowers, userController.followers);
+    router.get("/:userId/following", optionalGuard, validate({ params: userIdParamsSchema, query: paginationSchema }), cacheFollowing, userController.following);
     router.get("/:userId/posts", optionalGuard, validate({ params: userIdParamsSchema, query: paginationSchema }), postController.listOfUser);
-    router.get("/:userId/friends", optionalGuard, validate({ params: userIdParamsSchema, query: paginationSchema }), friendController.listOf);
+    router.get("/:userId/friends", optionalGuard, validate({ params: userIdParamsSchema, query: paginationSchema }), cacheFriends, friendController.listOf);
     router.get("/:userId/friendship", authGuard, validate({ params: userIdParamsSchema }), friendController.friendship);
-    router.get("/:userId/mutual-friends", authGuard, validate({ params: userIdParamsSchema }), friendController.mutualFriends);
+    router.get("/:userId/mutual-friends", authGuard, validate({ params: userIdParamsSchema }), cacheMutualFriends, friendController.mutualFriends);
     router.post("/:userId/follow", authGuard, followLimit, validate({ params: userIdParamsSchema }), userController.follow);
     router.delete("/:userId/follow", authGuard, validate({ params: userIdParamsSchema }), userController.unfollow);
 

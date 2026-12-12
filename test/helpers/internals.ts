@@ -1,6 +1,7 @@
 import { Types } from "mongoose";
 import type { DependencyContainer } from "tsyringe";
 import { assertTransactionsSupported, connectDB } from "../../src/lib/db/connection.js";
+import type { ResponseCache } from "../../src/lib/cache/response-cache.js";
 import { TOKENS } from "../../src/lib/di/tokens.js";
 import { BackgroundRunner } from "../../src/lib/utils/background.js";
 import type { SessionService } from "../../src/modules/auth/service/session.service.js";
@@ -25,6 +26,9 @@ export const services = (container: DependencyContainer) => ({
     sessions: container.resolve<SessionService>(TOKENS.services.Session),
     access: container.resolve<AccessService>(TOKENS.services.Access),
 });
+
+export const responseCache = (container: DependencyContainer): ResponseCache =>
+    container.resolve<ResponseCache>(TOKENS.utils.ResponseCache);
 
 export const repositories = (container: DependencyContainer) => ({
     users: container.resolve<UserRepository>(TOKENS.repositories.User),

@@ -1,5 +1,6 @@
 import { Types, type HydratedDocument } from "mongoose";
 import { inject, injectable } from "tsyringe";
+import { cacheVersion, type ResponseCache } from "../../../lib/cache/response-cache.js";
 import { runInTransaction } from "../../../lib/db/transaction.js";
 import { TOKENS } from "../../../lib/di/tokens.js";
 import { buildPagination, type Pagination } from "../../../lib/utils/pagination.js";
@@ -47,8 +48,13 @@ export class FollowService {
         @inject(TOKENS.repositories.User) private readonly users: UserRepository,
         @inject(TOKENS.utils.UserMapper) private readonly mapper: UserMapper,
         @inject(TOKENS.services.Notification) private readonly notifications: NotificationService,
-        @inject(TOKENS.services.Access) private readonly access: AccessService
+        @inject(TOKENS.services.Access) private readonly access: AccessService,
+        @inject(TOKENS.utils.ResponseCache) private readonly responseCache: ResponseCache
     ) {}
+
+    private bumpUsers(...userIds: (Types.ObjectId | string)[]): void {
+        this.responseCache.bump(...userIds.map((id) => cacheVersion.user(id)));
+    }
 
     async getVisibleUser(userId: string): Promise<HydratedDocument<IUser>> {
         const user = await this.users.findActiveById(userId);
@@ -125,10 +131,12 @@ export class FollowService {
             const existing = await this.follows.findRelation(userId, targetId);
             throw existing?.status === FollowStatus.PENDING ? alreadyRequested() : alreadyFollowing();
         }
+        this.bumpUsers(userId, target._id);
 
         const blocked = this.access.blockError(await this.access.blockDirection(userId, targetId));
         if (blocked) {
             await this.undoFollow(followId);
+            this.bumpUsers(userId, target._id);
             throw blocked;
         }
 
@@ -164,6 +172,7 @@ export class FollowService {
 
             return { wasRequest: removed.status === FollowStatus.PENDING };
         });
+        this.bumpUsers(userId, targetId);
 
         if (result.wasRequest) {
             await this.notifications.remove({
@@ -188,6 +197,7 @@ export class FollowService {
             await this.users.incrementCounters(userId, { followersCount: -1 }, session);
             await this.users.incrementCounters(followerId, { followingCount: -1 }, session);
         });
+        this.bumpUsers(userId, followerId);
     }
 
     async acceptRequest(userId: string, requesterId: string): Promise<void> {
@@ -204,6 +214,7 @@ export class FollowService {
             await this.users.incrementCounters(userId, { followersCount: 1 }, session);
             await this.users.incrementCounters(requesterId, { followingCount: 1 }, session);
         });
+        this.bumpUsers(userId, requesterId);
 
         await this.notifications.remove({
             recipientId: userId,
@@ -227,6 +238,7 @@ export class FollowService {
             status: FollowStatus.PENDING,
         });
         if (!removed) throw followRequestNotFound();
+        this.bumpUsers(userId, requesterId);
 
         await this.notifications.remove({
             recipientId: userId,
@@ -248,6 +260,7 @@ export class FollowService {
         });
 
         if (accepted > 0) {
+            this.bumpUsers(userId, ...followerIds);
             await this.notifications.remove({
                 recipientId: userId,
                 senderId: followerIds,

@@ -12,7 +12,7 @@ npm run dev
 
 Production: `npm run build && npm start`.
 
-MongoDB must be running. Uploads go to S3 (`S3_*` variables). Push notifications use Firebase and are optional: leave the `FIREBASE_*` variables empty to turn them off. For Redis, set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` to use Upstash, or leave them empty to use a local Redis. If Redis is unavailable, the app keeps working (rate limiting and login lockout are skipped with a warning).
+MongoDB must be running. Uploads go to S3 (`S3_*` variables). Push notifications use Firebase and are optional: leave the `FIREBASE_*` variables empty to turn them off. For Redis, set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` to use Upstash, or leave them empty to use a local Redis. If Redis is unavailable, the app keeps working (rate limiting, login lockout and the response cache are skipped with a warning).
 
 ## Auth — `/api/auth`
 
@@ -98,6 +98,22 @@ Stored in-app for 90 days. Types produced today: `FOLLOW`, `FOLLOW_REQUEST`, `FO
 | GET | `/api/comments/:commentId` | One comment |
 | PATCH | `/api/comments/:commentId` | Comment owner only. `content`, new `attachment`, or `removeAttachment=true` |
 | DELETE | `/api/comments/:commentId` | Comment owner or post owner |
+
+## Response cache
+
+Some GET endpoints are cached in Redis per viewer (anonymous viewers share one entry per URL). Every response from a cached endpoint carries `X-Cache: HIT` or `X-Cache: MISS`; any other endpoint sends no `X-Cache` header, and neither does a cached endpoint while Redis is down. Only `200` responses without `Set-Cookie` and at most 256 KB are stored. A change that affects a response (profile, follow, friend, block, post, comment or reply) invalidates it at once, so the TTL is only an upper bound.
+
+| Endpoint | TTL |
+| --- | --- |
+| GET `/api/users/:userId` | 120s |
+| GET `/api/users/:userId/followers`, `/following`, `/friends` | 60s |
+| GET `/api/users/:userId/mutual-friends` | 120s |
+| GET `/api/users/suggestions` | 300s |
+| GET `/api/posts` (your posts) | 60s |
+| GET `/api/posts/:postId`, `/api/posts/:postId/comments` | 60s |
+| GET `/api/comments/:commentId`, `/api/comments/:commentId/replies` | 60s |
+
+Never cached: `/api/auth/*`, `/api/users/me*`, search, `/api/users/username/:userName`, `/api/users/:userId/posts`, `/api/users/:userId/friendship`, `/api/feed`, `/api/friends*`, `/api/blocks`, `/api/notifications/*`, `/health`, the webhook and every non-GET route.
 
 ## S3 upload trigger (Lambda)
 

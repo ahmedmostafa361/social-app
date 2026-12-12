@@ -13,11 +13,13 @@ export interface RouteInfo {
     path: string;
     hasParams: boolean;
     validated: InputPart[];
+    cache: { name: string; ttl: number } | null;
+    cacheOrderOk: boolean;
 }
 
 interface LayerLike {
     keys?: { name: string }[];
-    route?: { path: string; methods: Record<string, boolean>; stack: { handle: { schemas?: object } }[] };
+    route?: { path: string; methods: Record<string, boolean>; stack: { handle: { schemas?: object; cache?: { name: string; ttl: number } } }[] };
     handle?: { stack?: LayerLike[] };
 }
 
@@ -28,9 +30,21 @@ const collect = (stack: LayerLike[], prefix: string, mountKeys: boolean, base: s
         if (layer.route) {
             const validators = layer.route.stack.map((item) => item.handle.schemas).filter(Boolean) as object[];
             const validated = [...new Set(validators.flatMap((schemas) => Object.keys(schemas)))] as InputPart[];
+            const handles = layer.route.stack.map((item) => item.handle);
+            const cacheIndex = handles.findIndex((handle) => handle.cache);
+            const lastValidate = handles.map((handle) => Boolean(handle.schemas)).lastIndexOf(true);
+            const cache = cacheIndex >= 0 ? (handles[cacheIndex]?.cache ?? null) : null;
+            const cacheOrderOk = cacheIndex < 0 || (cacheIndex === handles.length - 2 && cacheIndex > lastValidate);
             for (const method of Object.keys(layer.route.methods)) {
                 const path = `${prefix}${layer.route.path === "/" ? "" : layer.route.path}`;
-                out.push({ method: method.toUpperCase(), path: path || "/", hasParams: path.includes(":") || mountKeys, validated });
+                out.push({
+                    method: method.toUpperCase(),
+                    path: path || "/",
+                    hasParams: path.includes(":") || mountKeys,
+                    validated,
+                    cache,
+                    cacheOrderOk,
+                });
             }
         } else if (layer.handle?.stack) {
             const nested = NESTED_MOUNTS[base];

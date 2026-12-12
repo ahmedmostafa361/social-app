@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import { inject, injectable } from "tsyringe";
+import { cacheVersion } from "../../../lib/cache/response-cache.js";
 import { TOKENS } from "../../../lib/di/tokens.js";
 import { currentUser } from "../../../lib/middleware/auth.guard.js";
 import { uploadedFiles } from "../../../lib/media/multer.js";
@@ -31,6 +32,10 @@ export class UserController {
         @inject(TOKENS.services.ProfilePicture) private readonly profilePictures: ProfilePictureService,
         @inject(TOKENS.services.Device) private readonly devices: DeviceService
     ) {}
+
+    userCacheScope = (req: Request): string[] => [cacheVersion.user(input(req, "params", userIdParamsSchema).userId)];
+
+    viewerCacheScope = (): string[] => [];
 
     getMe = async (req: Request, res: Response): Promise<void> => {
         const user = await this.users.getMe(currentUser(req).userId);

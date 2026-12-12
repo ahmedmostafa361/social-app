@@ -30,6 +30,11 @@ export const notAFollower = () =>
 export const followRequestNotFound = () =>
     new AppError("Follow request not found", 404, { code: "FOLLOW_REQUEST_NOT_FOUND" });
 
+export const privateAccountPosts = () =>
+    new AppError("This account is private. Follow it to see its posts", 403, {
+        code: "PRIVATE_ACCOUNT",
+    });
+
 export const privateAccount = () =>
     new AppError("This account is private. Follow it to see its followers and following", 403, {
         code: "PRIVATE_ACCOUNT",

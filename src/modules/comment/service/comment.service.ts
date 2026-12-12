@@ -1,6 +1,7 @@
 import { Types, type HydratedDocument } from "mongoose";
 import { inject, injectable } from "tsyringe";
 import { runInTransaction } from "../../../lib/db/transaction.js";
+import { cacheVersion, type ResponseCache } from "../../../lib/cache/response-cache.js";
 import { TOKENS } from "../../../lib/di/tokens.js";
 import { badRequest } from "../../../lib/errors/app.error.js";
 import type { AuthUser } from "../../../lib/middleware/auth.guard.js";
@@ -62,8 +63,19 @@ export class CommentService {
         @inject(TOKENS.services.Notification) private readonly notifications: NotificationService,
         @inject(TOKENS.services.Access) private readonly access: AccessService,
         @inject(TOKENS.utils.Media) private readonly media: MediaService,
-        @inject(TOKENS.utils.UserMapper) private readonly mapper: UserMapper
+        @inject(TOKENS.utils.UserMapper) private readonly mapper: UserMapper,
+        @inject(TOKENS.utils.ResponseCache) private readonly responseCache: ResponseCache
     ) {}
+
+    async postAuthorIdOf(postId: string): Promise<string | null> {
+        return this.postService.authorIdOf(postId);
+    }
+
+    async cacheTargetOf(commentId: string): Promise<{ postId: string; postAuthorId: string | null } | null> {
+        const postId = await this.comments.findPostId(commentId);
+        if (!postId) return null;
+        return { postId: String(postId), postAuthorId: await this.postService.authorIdOf(String(postId)) };
+    }
 
     private async peopleById(ids: Types.ObjectId[]): Promise<Map<string, PublicUser>> {
         const unique = [...new Map(ids.map((id) => [String(id), id])).values()];
@@ -158,6 +170,7 @@ export class CommentService {
             throw error;
         }
 
+        this.responseCache.bump(cacheVersion.post(post._id), cacheVersion.posts(post.userId));
         this.notifications.notifyInBackground({
             type: NotificationType.COMMENT,
             recipientId: post.userId,
@@ -219,6 +232,12 @@ export class CommentService {
             throw error;
         }
 
+        this.responseCache.bump(
+            cacheVersion.comment(parent._id),
+            cacheVersion.comment(target._id),
+            cacheVersion.post(post._id),
+            cacheVersion.posts(post.userId)
+        );
         this.notifications.notifyInBackground({
             type: NotificationType.REPLY,
             recipientId: target.userId,
@@ -318,6 +337,11 @@ export class CommentService {
             throw commentNotFound();
         }
 
+        this.responseCache.bump(
+            cacheVersion.comment(comment._id),
+            ...(comment.parentId ? [cacheVersion.comment(comment.parentId)] : []),
+            cacheVersion.post(comment.postId)
+        );
         this.media.deleteFilesInBackground([replacedKey]);
         return this.toView(updated, userId, post.userId);
     }
@@ -335,6 +359,12 @@ export class CommentService {
             ? await this.deleteReply(comment, post._id)
             : await this.deleteWithReplies(comment, post._id);
 
+        this.responseCache.bump(
+            ...commentIds.map((id) => cacheVersion.comment(id)),
+            ...(comment.parentId ? [cacheVersion.comment(comment.parentId)] : []),
+            cacheVersion.post(post._id),
+            cacheVersion.posts(post.userId)
+        );
         this.media.deleteFilesInBackground(files);
         await this.notifications.removeForComments(commentIds);
     }

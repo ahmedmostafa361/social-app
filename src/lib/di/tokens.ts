@@ -53,5 +53,6 @@ export const TOKENS = {
         UserMapper: Symbol("utils.UserMapper"),
         AuthGuard: Symbol("utils.AuthGuard"),
         RateLimiter: Symbol("utils.RateLimiter"),
+        ResponseCache: Symbol("utils.ResponseCache"),
     },
 } as const;

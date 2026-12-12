@@ -1,5 +1,6 @@
 import type { HydratedDocument, Types } from "mongoose";
 import { inject, injectable } from "tsyringe";
+import { cacheVersion, type ResponseCache } from "../../../lib/cache/response-cache.js";
 import { TOKENS } from "../../../lib/di/tokens.js";
 import type { EmailService } from "../../../lib/email/email.service.js";
 import { buildPagination, type Pagination } from "../../../lib/utils/pagination.js";
@@ -51,7 +52,8 @@ export class UserService {
         @inject(TOKENS.services.Friend) private readonly friendService: FriendService,
         @inject(TOKENS.services.Access) private readonly access: AccessService,
         @inject(TOKENS.utils.Email) private readonly email: EmailService,
-        @inject(TOKENS.utils.UserMapper) private readonly mapper: UserMapper
+        @inject(TOKENS.utils.UserMapper) private readonly mapper: UserMapper,
+        @inject(TOKENS.utils.ResponseCache) private readonly responseCache: ResponseCache
     ) {}
 
     private async getActiveUser(userId: string): Promise<HydratedDocument<IUser>> {
@@ -140,6 +142,7 @@ export class UserService {
             }
         );
         if (!updated) throw userNotFound();
+        this.responseCache.bump(cacheVersion.user(user._id));
         return this.mapper.toUserJSON(updated);
     }
 
@@ -167,6 +170,7 @@ export class UserService {
 
         const updated = await this.users.updateOne({ _id: user._id }, { $set });
         if (!updated) throw userNotFound();
+        this.responseCache.bump(cacheVersion.user(user._id));
 
         const acceptedFollowRequests =
             wasPrivate && settings.isPrivate === false ? await this.followService.acceptAllPending(userId) : 0;

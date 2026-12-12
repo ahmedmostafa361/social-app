@@ -46,6 +46,7 @@ import { logger } from "../../pkg/logger/logger.js";
 import { FirebaseProvider } from "../../pkg/notification/firebase.js";
 import { NoopNotificationProvider } from "../../pkg/notification/noop.js";
 import type { INotificationProvider } from "../../pkg/notification/notification.interface.js";
+import { ResponseCache } from "../cache/response-cache.js";
 import { env } from "../config/env.js";
 import { EmailService } from "../email/email.service.js";
 import { MediaService } from "../media/media.service.js";
@@ -140,6 +141,7 @@ export function registerDependencies(c: DependencyContainer = container): Depend
     c.registerSingleton(TOKENS.utils.UserMapper, UserMapper);
     c.registerSingleton(TOKENS.utils.AuthGuard, AuthGuard);
     c.registerSingleton(TOKENS.utils.RateLimiter, RateLimiter);
+    c.registerSingleton(TOKENS.utils.ResponseCache, ResponseCache);
 
     c.registerSingleton(TOKENS.services.Auth, AuthService);
     c.registerSingleton(TOKENS.services.Token, TokenService);

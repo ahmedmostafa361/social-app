@@ -1,4 +1,5 @@
 import { inject, injectable } from "tsyringe";
+import { cacheVersion, type ResponseCache } from "../../../lib/cache/response-cache.js";
 import { env } from "../../../lib/config/env.js";
 import { TOKENS } from "../../../lib/di/tokens.js";
 import { AppError, badRequest, notFound } from "../../../lib/errors/app.error.js";
@@ -34,7 +35,8 @@ export class ProfilePictureService {
     constructor(
         @inject(TOKENS.repositories.User) private readonly users: UserRepository,
         @inject(TOKENS.providers.Cloud) private readonly cloud: ICloudProvider,
-        @inject(TOKENS.utils.Media) private readonly media: MediaService
+        @inject(TOKENS.utils.Media) private readonly media: MediaService,
+        @inject(TOKENS.utils.ResponseCache) private readonly responseCache: ResponseCache
     ) {}
 
     private async replace(userId: string, key: string): Promise<ProfilePictureResult> {
@@ -43,6 +45,7 @@ export class ProfilePictureService {
             this.media.deleteFilesInBackground([key]);
             throw userNotFound();
         }
+        this.responseCache.bump(cacheVersion.user(userId));
         if (previous.profilePicture && previous.profilePicture !== key) {
             this.media.deleteFilesInBackground([previous.profilePicture]);
         }
@@ -118,6 +121,7 @@ export class ProfilePictureService {
     async remove(userId: string): Promise<ProfilePictureResult> {
         const previous = await this.users.setProfilePicture(userId, null);
         if (!previous) throw userNotFound();
+        this.responseCache.bump(cacheVersion.user(userId));
         this.media.deleteFilesInBackground([previous.profilePicture]);
         return { profilePicture: null };
     }

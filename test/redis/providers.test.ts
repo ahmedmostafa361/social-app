@@ -106,6 +106,28 @@ const contract = (name: string, create: () => ICacheProvider): void => {
             expect(await cache.get("t:nx")).toBe("first");
         });
 
+        it("getMany returns values in key order with null for missing keys", async () => {
+            await cache.set("t:many:1", "one");
+            await cache.set("t:many:3", "three");
+
+            expect(await cache.getMany(["t:many:1", "t:many:2", "t:many:3"])).toEqual(["one", null, "three"]);
+            expect(await cache.getMany([])).toEqual([]);
+        });
+
+        it("increment and expire behave like a version key bump", async () => {
+            expect(await cache.getMany(["t:ver:a"])).toEqual([null]);
+
+            expect(await cache.increment("t:ver:a")).toBe(1);
+            expect(await cache.expire("t:ver:a", 86_400)).toBe(true);
+            expect(await cache.increment("t:ver:a")).toBe(2);
+            expect(await cache.expire("t:ver:a", 86_400)).toBe(true);
+
+            const remaining = await cache.ttl("t:ver:a");
+            expect(remaining).toBeGreaterThan(86_000);
+            expect(remaining).toBeLessThanOrEqual(86_400);
+            expect(await cache.getMany(["t:ver:a", "t:ver:b"])).toEqual(["2", null]);
+        });
+
         it("del removes keys and returns how many existed", async () => {
             await cache.set("t:del:1", "a");
             await cache.set("t:del:2", "b");

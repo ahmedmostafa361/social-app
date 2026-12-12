@@ -1,5 +1,6 @@
 import type { ClientSession } from "mongoose";
 import { inject, injectable } from "tsyringe";
+import { cacheVersion, type ResponseCache } from "../../../lib/cache/response-cache.js";
 import { runInTransaction } from "../../../lib/db/transaction.js";
 import { TOKENS } from "../../../lib/di/tokens.js";
 import type { BackgroundRunner } from "../../../lib/utils/background.js";
@@ -34,8 +35,13 @@ export class BlockService {
         @inject(TOKENS.repositories.FriendList) private readonly friendLists: FriendListRepository,
         @inject(TOKENS.services.Notification) private readonly notifications: NotificationService,
         @inject(TOKENS.utils.UserMapper) private readonly mapper: UserMapper,
-        @inject(TOKENS.utils.Background) private readonly background: BackgroundRunner
+        @inject(TOKENS.utils.Background) private readonly background: BackgroundRunner,
+        @inject(TOKENS.utils.ResponseCache) private readonly responseCache: ResponseCache
     ) {}
+
+    private bumpUsers(first: string, second: string): void {
+        this.responseCache.bump(cacheVersion.user(first), cacheVersion.user(second));
+    }
 
     async block(me: string, targetId: string): Promise<{ blockedAt: Date }> {
         if (me === targetId) throw cannotBlockSelf();
@@ -57,8 +63,10 @@ export class BlockService {
             if (isDuplicateKey(error)) throw alreadyBlocked();
             throw error;
         }
+        this.bumpUsers(me, targetId);
 
         await runInTransaction((session) => this.severRelations(me, targetId, session));
+        this.bumpUsers(me, targetId);
         this.background.run(() => this.notifications.removeBetween(me, targetId));
 
         return { blockedAt };
@@ -83,6 +91,7 @@ export class BlockService {
     async unblock(me: string, targetId: string): Promise<void> {
         if (me === targetId) throw cannotBlockSelf();
         if (!(await this.blocks.remove(me, targetId))) throw notBlocked();
+        this.bumpUsers(me, targetId);
     }
 
     async list(me: string, page: number, limit: number): Promise<{ items: BlockedUserItem[]; pagination: Pagination }> {

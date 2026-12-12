@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import { inject, injectable } from "tsyringe";
+import { cacheVersion } from "../../../lib/cache/response-cache.js";
 import { TOKENS } from "../../../lib/di/tokens.js";
 import { currentUser } from "../../../lib/middleware/auth.guard.js";
 import { uploadedFiles } from "../../../lib/media/multer.js";
@@ -15,6 +16,14 @@ export class PostController {
         @inject(TOKENS.services.Post) private readonly posts: PostService,
         @inject(TOKENS.services.Feed) private readonly feeds: FeedService
     ) {}
+
+    ownPostsCacheScope = (req: Request): string[] => [cacheVersion.posts(currentUser(req).userId)];
+
+    postCacheScope = async (req: Request): Promise<string[]> => {
+        const { postId } = input(req, "params", postIdParamsSchema);
+        const authorId = await this.posts.authorIdOf(postId);
+        return [cacheVersion.post(postId), ...(authorId ? [cacheVersion.user(authorId)] : [])];
+    };
 
     feed = async (req: Request, res: Response): Promise<void> => {
         const query = input(req, "query", cursorPaginationSchema);
