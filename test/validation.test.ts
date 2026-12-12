@@ -38,6 +38,8 @@ describe("validation: bad ObjectId params give 400 VALIDATION_ERROR with details
         ["get", `/api/comments/${BAD}`, "commentId", "Invalid comment id"],
         ["patch", `/api/comments/${BAD}`, "commentId", "Invalid comment id"],
         ["delete", `/api/comments/${BAD}`, "commentId", "Invalid comment id"],
+        ["post", `/api/blocks/${BAD}`, "userId", "Invalid user id"],
+        ["delete", `/api/blocks/${BAD}`, "userId", "Invalid user id"],
     ];
 
     it.each(cases)("%s %s", async (method, url, path, message) => {

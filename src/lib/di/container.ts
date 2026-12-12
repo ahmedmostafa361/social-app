@@ -7,7 +7,9 @@ import { AuthService } from "../../modules/auth/service/auth.service.js";
 import { LoginLockService } from "../../modules/auth/service/login-lock.service.js";
 import { OtpService } from "../../modules/auth/service/otp.service.js";
 import { TokenService } from "../../modules/auth/service/token.service.js";
+import { BlockController } from "../../modules/block/controller/block.controller.js";
 import { BlockRepository } from "../../modules/block/repository/block.repository.js";
+import { BlockService } from "../../modules/block/service/block.service.js";
 import { FriendController } from "../../modules/friend/controller/friend.controller.js";
 import { FriendListRepository } from "../../modules/friend/repository/friend-list.repository.js";
 import { FriendRequestRepository } from "../../modules/friend/repository/friend-request.repository.js";
@@ -153,6 +155,7 @@ export function registerDependencies(c: DependencyContainer = container): Depend
     c.registerSingleton(TOKENS.services.Access, AccessService);
     c.registerSingleton(TOKENS.services.Notification, NotificationService);
     c.registerSingleton(TOKENS.services.Friend, FriendService);
+    c.registerSingleton(TOKENS.services.Block, BlockService);
 
     c.registerSingleton(TOKENS.controllers.Auth, AuthController);
     c.registerSingleton(TOKENS.controllers.User, UserController);
@@ -160,6 +163,7 @@ export function registerDependencies(c: DependencyContainer = container): Depend
     c.registerSingleton(TOKENS.controllers.Comment, CommentController);
     c.registerSingleton(TOKENS.controllers.Notification, NotificationController);
     c.registerSingleton(TOKENS.controllers.Friend, FriendController);
+    c.registerSingleton(TOKENS.controllers.Block, BlockController);
 
     return c;
 }

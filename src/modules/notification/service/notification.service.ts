@@ -126,6 +126,11 @@ export class NotificationService {
         const stored = await this.store(item);
         if (!stored) return;
 
+        if (item.senderId !== null && (await this.access.isBlockedEitherWay(item.senderId, item.recipientId))) {
+            await this.notifications.deleteOne({ _id: stored.id });
+            return;
+        }
+
         await this.sendPush(item, stored);
     }
 
@@ -200,6 +205,16 @@ export class NotificationService {
             await this.notifications.deleteByPost([NotificationType.COMMENT, NotificationType.REPLY], postId);
         } catch (error) {
             logger.warn("Could not remove post notifications", {
+                error: error instanceof Error ? error.message : String(error),
+            });
+        }
+    }
+
+    async removeBetween(first: Id, second: Id): Promise<void> {
+        try {
+            await this.notifications.deleteBetween(first, second);
+        } catch (error) {
+            logger.warn("Could not remove notifications between users", {
                 error: error instanceof Error ? error.message : String(error),
             });
         }

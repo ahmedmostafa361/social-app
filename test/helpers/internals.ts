@@ -3,7 +3,9 @@ import { assertTransactionsSupported, connectDB } from "../../src/lib/db/connect
 import { TOKENS } from "../../src/lib/di/tokens.js";
 import { BackgroundRunner } from "../../src/lib/utils/background.js";
 import type { SessionService } from "../../src/modules/auth/service/session.service.js";
+import type { BlockRepository } from "../../src/modules/block/repository/block.repository.js";
 import type { CommentRepository } from "../../src/modules/comment/repository/comment.repository.js";
+import type { FriendRequestRepository } from "../../src/modules/friend/repository/friend-request.repository.js";
 import { collectInvalidTokens } from "../../src/pkg/notification/firebase.js";
 import type { NotificationRepository } from "../../src/modules/notification/repository/notification.repository.js";
 import type { AccessService } from "../../src/modules/user/service/access.service.js";
@@ -29,6 +31,8 @@ export const repositories = (container: DependencyContainer) => ({
     posts: container.resolve<PostRepository>(TOKENS.repositories.Post),
     comments: container.resolve<CommentRepository>(TOKENS.repositories.Comment),
     notifications: container.resolve<NotificationRepository>(TOKENS.repositories.Notification),
+    blocks: container.resolve<BlockRepository>(TOKENS.repositories.Block),
+    friendRequests: container.resolve<FriendRequestRepository>(TOKENS.repositories.FriendRequest),
 });
 
 export async function searchQueryPlan(container: DependencyContainer, query: string, excludeIds: string[] = []): Promise<string> {

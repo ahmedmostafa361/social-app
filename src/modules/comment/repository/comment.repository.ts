@@ -14,6 +14,9 @@ export interface ReplyRef {
 
 export type CommentSort = "newest" | "oldest";
 
+const excludeAuthors = (userIds: Id[]): Record<string, unknown> =>
+    userIds.length > 0 ? { userId: { $nin: userIds } } : {};
+
 @injectable()
 export class CommentRepository extends AbstractRepository<IComment> {
     constructor() {
@@ -28,18 +31,21 @@ export class CommentRepository extends AbstractRepository<IComment> {
         postId: Id,
         page: number,
         limit: number,
-        sort: CommentSort
+        sort: CommentSort,
+        excludeUserIds: Id[] = []
     ): Promise<{ comments: HydratedDocument<IComment>[]; total: number }> {
         const direction = sort === "oldest" ? 1 : -1;
-        return this.paginate({ postId, parentId: null, isDeleted: false }, page, limit, direction);
+        const filter = { postId, parentId: null, isDeleted: false, ...excludeAuthors(excludeUserIds) };
+        return this.paginate(filter, page, limit, direction);
     }
 
     async listReplies(
         parentId: Id,
         page: number,
-        limit: number
+        limit: number,
+        excludeUserIds: Id[] = []
     ): Promise<{ comments: HydratedDocument<IComment>[]; total: number }> {
-        return this.paginate({ parentId, isDeleted: false }, page, limit, 1);
+        return this.paginate({ parentId, isDeleted: false, ...excludeAuthors(excludeUserIds) }, page, limit, 1);
     }
 
     private async paginate(

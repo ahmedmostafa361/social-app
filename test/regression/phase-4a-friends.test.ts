@@ -744,8 +744,8 @@ describe("friends: audience access", () => {
         await seedBlock(owner, viewer);
         await seedBlock(follower, owner);
 
-        expectError(await t.request.get(`/api/posts/${post.id}`).set(viewer.auth), 403, "FOLLOWERS_ONLY_POST");
-        expectError(await t.request.get(`/api/posts/${post.id}`).set(follower.auth), 403, "FOLLOWERS_ONLY_POST");
+        expectError(await t.request.get(`/api/posts/${post.id}`).set(viewer.auth), 404, "POST_NOT_FOUND");
+        expectError(await t.request.get(`/api/posts/${post.id}`).set(follower.auth), 404, "POST_NOT_FOUND");
         expect((await t.request.get(`/api/posts/${post.id}`).set(owner.auth)).status).toBe(200);
     });
 

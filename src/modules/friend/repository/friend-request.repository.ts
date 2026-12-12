@@ -45,6 +45,14 @@ export class FriendRequestRepository extends AbstractRepository<IFriendRequest> 
         return this.deleteOne({ senderId, receiverId }, session);
     }
 
+    async deleteBetween(first: Id, second: Id, session?: ClientSession) {
+        return this.deleteOne({ pairKey: pairKeyOf(first, second) }, session);
+    }
+
+    async deleteById(id: Id): Promise<boolean> {
+        return Boolean(await this.deleteOne({ _id: id }));
+    }
+
     private async listBy(
         field: "senderId" | "receiverId",
         userId: Id,

@@ -395,8 +395,8 @@ describe("comment notifications", () => {
         await seedBlock(other, owner);
         const post = await seedPost(owner);
 
-        expect((await comment(me, String(post._id))).status).toBe(201);
-        expect((await comment(other, String(post._id))).status).toBe(201);
+        expectError(await comment(me, String(post._id)), 404, "POST_NOT_FOUND");
+        expectError(await comment(other, String(post._id)), 404, "POST_NOT_FOUND");
 
         await settle(150);
         expect(await Notification.countDocuments()).toBe(0);

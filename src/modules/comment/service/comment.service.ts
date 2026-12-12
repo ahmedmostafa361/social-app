@@ -14,6 +14,7 @@ import type { PostService } from "../../post/service/post.service.js";
 import type { PublicUser } from "../../user/interface/user.interface.js";
 import type { UserMapper } from "../../user/mapper/user.mapper.js";
 import type { UserRepository } from "../../user/repository/user.repository.js";
+import type { AccessService } from "../../user/service/access.service.js";
 import type { CreateCommentDto, ListCommentsDto, ListRepliesDto, UpdateCommentDto } from "../dto/comment.dto.js";
 import {
     cannotDeleteComment,
@@ -59,6 +60,7 @@ export class CommentService {
         @inject(TOKENS.repositories.User) private readonly users: UserRepository,
         @inject(TOKENS.services.Post) private readonly postService: PostService,
         @inject(TOKENS.services.Notification) private readonly notifications: NotificationService,
+        @inject(TOKENS.services.Access) private readonly access: AccessService,
         @inject(TOKENS.utils.Media) private readonly media: MediaService,
         @inject(TOKENS.utils.UserMapper) private readonly mapper: UserMapper
     ) {}
@@ -69,11 +71,17 @@ export class CommentService {
         return new Map(users.map((user) => [String(user._id), user]));
     }
 
+    private async blockedFor(viewerId: string | undefined): Promise<Types.ObjectId[]> {
+        return viewerId ? this.access.blockedIdsFor(viewerId) : [];
+    }
+
     private async toViews(
         comments: HydratedDocument<IComment>[],
         viewerId: string | undefined,
-        postOwnerId: Types.ObjectId | string
+        postOwnerId: Types.ObjectId | string,
+        hiddenIds: Types.ObjectId[] = []
     ): Promise<CommentView[]> {
+        const hidden = new Set(hiddenIds.map(String));
         const people = await this.peopleById(
             comments.flatMap((comment) => (comment.replyToUserId ? [comment.userId, comment.replyToUserId] : [comment.userId]))
         );
@@ -89,7 +97,10 @@ export class CommentService {
                     attachment: comment.attachment ? await this.media.toAttachmentView(comment.attachment) : null,
                     author: people.get(String(comment.userId)) ?? null,
                     repliesCount: comment.repliesCount ?? 0,
-                    replyTo: comment.replyToUserId ? (people.get(String(comment.replyToUserId)) ?? null) : null,
+                    replyTo:
+                        comment.replyToUserId && !hidden.has(String(comment.replyToUserId))
+                            ? (people.get(String(comment.replyToUserId)) ?? null)
+                            : null,
                     isOwner,
                     canDelete: isOwner || sameId(postOwnerId, viewerId),
                     isEdited: Boolean(comment.editedAt),
@@ -175,6 +186,8 @@ export class CommentService {
         if (!parent) throw commentNotFound();
 
         const { post, isOwner } = await this.postService.getViewablePost(actor.userId, String(parent.postId));
+        const blocked = new Set((await this.access.blockedIdsFor(actor.userId)).map(String));
+        if (blocked.has(String(parent.userId)) || blocked.has(String(target.userId))) throw commentNotFound();
         if (!post.allowsComments && !isOwner) throw commentsDisabled();
 
         const [attachment] = await this.media.storeFiles(file ? [file] : [], {
@@ -225,10 +238,11 @@ export class CommentService {
         { page, limit, sort }: ListCommentsDto
     ): Promise<{ comments: CommentView[]; pagination: Pagination }> {
         const { post } = await this.postService.getViewablePost(viewerId, postId);
-        const { comments, total } = await this.comments.listTopLevel(post._id, page, limit, sort);
+        const blocked = await this.blockedFor(viewerId);
+        const { comments, total } = await this.comments.listTopLevel(post._id, page, limit, sort, blocked);
 
         return {
-            comments: await this.toViews(comments, viewerId, post.userId),
+            comments: await this.toViews(comments, viewerId, post.userId, blocked),
             pagination: buildPagination(page, limit, total),
         };
     }
@@ -242,10 +256,12 @@ export class CommentService {
         if (!parent || parent.parentId) throw commentNotFound();
 
         const { post } = await this.postService.getViewablePost(viewerId, String(parent.postId));
-        const { comments, total } = await this.comments.listReplies(parent._id, page, limit);
+        const blocked = await this.blockedFor(viewerId);
+        if (blocked.some((id) => sameId(id, String(parent.userId)))) throw commentNotFound();
+        const { comments, total } = await this.comments.listReplies(parent._id, page, limit, blocked);
 
         return {
-            comments: await this.toViews(comments, viewerId, post.userId),
+            comments: await this.toViews(comments, viewerId, post.userId, blocked),
             pagination: buildPagination(page, limit, total),
         };
     }
@@ -255,7 +271,10 @@ export class CommentService {
         if (!comment) throw commentNotFound();
 
         const { post } = await this.postService.getViewablePost(viewerId, String(comment.postId));
-        return this.toView(comment, viewerId, post.userId);
+        const blocked = await this.blockedFor(viewerId);
+        if (blocked.some((id) => sameId(id, String(comment.userId)))) throw commentNotFound();
+        const [view] = await this.toViews([comment], viewerId, post.userId, blocked);
+        return view as CommentView;
     }
 
     async update(

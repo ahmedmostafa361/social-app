@@ -1,5 +1,6 @@
 import type { DependencyContainer } from "tsyringe";
 import { buildAuthRouter } from "../../src/modules/auth/route.js";
+import { buildBlockRouter } from "../../src/modules/block/route.js";
 import { buildCommentRouter } from "../../src/modules/comment/route.js";
 import { buildFriendRouter } from "../../src/modules/friend/route.js";
 import { buildNotificationRouter } from "../../src/modules/notification/route.js";
@@ -46,6 +47,7 @@ export function routeTable(container: DependencyContainer): RouteInfo[] {
         ["/posts", buildPostRouter(container) as never],
         ["/comments", buildCommentRouter(container) as never],
         ["/friends", buildFriendRouter(container) as never],
+        ["/blocks", buildBlockRouter(container) as never],
         ["/notifications", buildNotificationRouter(container) as never],
     ];
     const out: RouteInfo[] = [];

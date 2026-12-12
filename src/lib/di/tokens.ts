@@ -34,6 +34,7 @@ export const TOKENS = {
         Access: Symbol("services.Access"),
         Notification: Symbol("services.Notification"),
         Friend: Symbol("services.Friend"),
+        Block: Symbol("services.Block"),
     },
     controllers: {
         Auth: Symbol("controllers.Auth"),
@@ -42,6 +43,7 @@ export const TOKENS = {
         Comment: Symbol("controllers.Comment"),
         Notification: Symbol("controllers.Notification"),
         Friend: Symbol("controllers.Friend"),
+        Block: Symbol("controllers.Block"),
     },
     utils: {
         Background: Symbol("utils.Background"),

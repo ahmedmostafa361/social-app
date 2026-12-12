@@ -93,6 +93,7 @@ export class PostService {
         if (isOwner) return { post, author, isOwner };
 
         if (!author.isVerified || post.visibility === PostVisibility.ONLY_ME) throw postNotFound();
+        if (viewerId && (await this.access.isBlockedEitherWay(viewerId, author._id))) throw postNotFound();
 
         const followersOnly = post.visibility === PostVisibility.FOLLOWERS || author.settings.isPrivate;
         if (followersOnly && !(viewerId && (await this.access.canSeeAudienceContent(viewerId, author._id)))) {

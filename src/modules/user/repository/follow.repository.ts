@@ -43,10 +43,15 @@ export class FollowRepository extends AbstractRepository<IFollow> {
         userId: UserId,
         status: FollowStatus,
         page: number,
-        limit: number
+        limit: number,
+        excludeIds: UserId[]
     ): Promise<{ items: FollowListItem[]; total: number }> {
         const ownerField = side === "follower" ? "following" : "follower";
-        const filter = { [ownerField]: userId, status };
+        const filter = {
+            [ownerField]: userId,
+            status,
+            ...(excludeIds.length > 0 ? { [side]: { $nin: excludeIds } } : {}),
+        };
 
         const [rows, total] = await Promise.all([
             this.model
@@ -67,20 +72,20 @@ export class FollowRepository extends AbstractRepository<IFollow> {
         return { items, total };
     }
 
-    async listFollowers(userId: UserId, page: number, limit: number) {
-        return this.listBy("follower", userId, FollowStatus.ACCEPTED, page, limit);
+    async listFollowers(userId: UserId, page: number, limit: number, excludeIds: UserId[] = []) {
+        return this.listBy("follower", userId, FollowStatus.ACCEPTED, page, limit, excludeIds);
     }
 
-    async listFollowing(userId: UserId, page: number, limit: number) {
-        return this.listBy("following", userId, FollowStatus.ACCEPTED, page, limit);
+    async listFollowing(userId: UserId, page: number, limit: number, excludeIds: UserId[] = []) {
+        return this.listBy("following", userId, FollowStatus.ACCEPTED, page, limit, excludeIds);
     }
 
-    async listIncomingRequests(userId: UserId, page: number, limit: number) {
-        return this.listBy("follower", userId, FollowStatus.PENDING, page, limit);
+    async listIncomingRequests(userId: UserId, page: number, limit: number, excludeIds: UserId[] = []) {
+        return this.listBy("follower", userId, FollowStatus.PENDING, page, limit, excludeIds);
     }
 
-    async listOutgoingRequests(userId: UserId, page: number, limit: number) {
-        return this.listBy("following", userId, FollowStatus.PENDING, page, limit);
+    async listOutgoingRequests(userId: UserId, page: number, limit: number, excludeIds: UserId[] = []) {
+        return this.listBy("following", userId, FollowStatus.PENDING, page, limit, excludeIds);
     }
 
     async acceptAllPending(

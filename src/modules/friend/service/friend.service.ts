@@ -58,9 +58,7 @@ export class FriendService {
     }
 
     private async assertNotBlocked(me: string, other: string): Promise<void> {
-        const direction = await this.access.blockDirection(me, other);
-        if (direction === "blocked_by_them") throw userNotFound();
-        if (direction === "blocked_by_me") throw youBlockedUser();
+        await this.access.assertNotBlocked(me, other);
     }
 
     private async lookup(me: string, other: string) {
@@ -118,11 +116,18 @@ export class FriendService {
             const [meFull, targetFull] = await Promise.all([this.lists.isFull(me), this.lists.isFull(targetId)]);
             if (meFull || targetFull) throw friendLimitReached();
 
+            let created: { _id: Types.ObjectId };
             try {
-                await this.requests.insert(me, targetId);
+                created = await this.requests.insert(me, targetId);
             } catch (error) {
                 if (!isDuplicateKey(error)) throw error;
                 continue;
+            }
+
+            const blocked = this.access.blockError(await this.access.blockDirection(me, targetId));
+            if (blocked) {
+                await this.requests.deleteById(created._id);
+                throw blocked;
             }
 
             this.notifyRequest(me, targetId);

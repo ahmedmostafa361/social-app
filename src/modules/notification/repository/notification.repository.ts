@@ -124,6 +124,16 @@ export class NotificationRepository extends AbstractRepository<INotification> {
         return result.deletedCount;
     }
 
+    async deleteBetween(first: Id, second: Id): Promise<number> {
+        const result = await this.model.deleteMany({
+            $or: [
+                { recipientId: first, senderId: second },
+                { recipientId: second, senderId: first },
+            ],
+        });
+        return result.deletedCount;
+    }
+
     async deleteByPost(types: NotificationType[], postId: Id): Promise<number> {
         const result = await this.model.deleteMany({ type: { $in: types }, postId });
         return result.deletedCount;

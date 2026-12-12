@@ -98,11 +98,13 @@ export class FollowService {
         if (userId === targetId) throw cannotFollowSelf();
 
         const target = await this.getVisibleUser(targetId);
+        await this.access.assertNotBlocked(userId, targetId);
         const status = target.settings.isPrivate ? FollowStatus.PENDING : FollowStatus.ACCEPTED;
 
+        let followId: Types.ObjectId;
         try {
-            await runInTransaction(async (session) => {
-                await this.follows.create(
+            followId = await runInTransaction(async (session) => {
+                const created = await this.follows.create(
                     {
                         follower: new Types.ObjectId(userId),
                         following: target._id,
@@ -116,11 +118,18 @@ export class FollowService {
                     await this.users.incrementCounters(userId, { followingCount: 1 }, session);
                     await this.users.incrementCounters(target._id, { followersCount: 1 }, session);
                 }
+                return created._id;
             });
         } catch (error) {
             if (!isDuplicateKey(error)) throw error;
             const existing = await this.follows.findRelation(userId, targetId);
             throw existing?.status === FollowStatus.PENDING ? alreadyRequested() : alreadyFollowing();
+        }
+
+        const blocked = this.access.blockError(await this.access.blockDirection(userId, targetId));
+        if (blocked) {
+            await this.undoFollow(followId);
+            throw blocked;
         }
 
         this.notifications.notifyInBackground({
@@ -132,6 +141,15 @@ export class FollowService {
         });
 
         return { relationship: toRelationship(status) };
+    }
+
+    private async undoFollow(followId: Types.ObjectId): Promise<void> {
+        await runInTransaction(async (session) => {
+            const removed = await this.follows.deleteOne({ _id: followId }, session);
+            if (removed?.status !== FollowStatus.ACCEPTED) return;
+            await this.users.incrementCounters(removed.follower, { followingCount: -1 }, session);
+            await this.users.incrementCounters(removed.following, { followersCount: -1 }, session);
+        });
     }
 
     async unfollow(userId: string, targetId: string): Promise<{ wasRequest: boolean }> {
@@ -173,6 +191,8 @@ export class FollowService {
     }
 
     async acceptRequest(userId: string, requesterId: string): Promise<void> {
+        if (await this.access.isBlockedEitherWay(userId, requesterId)) throw followRequestNotFound();
+
         await runInTransaction(async (session) => {
             const accepted = await this.follows.updateOne(
                 { follower: requesterId, following: userId, status: FollowStatus.PENDING },
@@ -248,15 +268,27 @@ export class FollowService {
         return accepted;
     }
 
+    private async connectionsTarget(
+        viewerId: string | undefined,
+        targetId: string
+    ): Promise<{ target: HydratedDocument<IUser>; blockedIds: Types.ObjectId[] }> {
+        const [target, blockedIds] = await Promise.all([
+            this.getVisibleUser(targetId),
+            viewerId ? this.access.blockedIdsFor(viewerId) : [],
+        ]);
+        if (viewerId && viewerId !== targetId) await this.access.assertNotBlocked(viewerId, targetId);
+        if (!(await this.canViewConnections(viewerId, target))) throw privateAccount();
+        return { target, blockedIds };
+    }
+
     async listFollowers(
         viewerId: string | undefined,
         targetId: string,
         page: number,
         limit: number
     ): Promise<FollowListResult> {
-        const target = await this.getVisibleUser(targetId);
-        if (!(await this.canViewConnections(viewerId, target))) throw privateAccount();
-        const result = await this.follows.listFollowers(target._id, page, limit);
+        const { target, blockedIds } = await this.connectionsTarget(viewerId, targetId);
+        const result = await this.follows.listFollowers(target._id, page, limit, blockedIds);
         return this.decorateList(viewerId, result, page, limit);
     }
 
@@ -266,19 +298,18 @@ export class FollowService {
         page: number,
         limit: number
     ): Promise<FollowListResult> {
-        const target = await this.getVisibleUser(targetId);
-        if (!(await this.canViewConnections(viewerId, target))) throw privateAccount();
-        const result = await this.follows.listFollowing(target._id, page, limit);
+        const { target, blockedIds } = await this.connectionsTarget(viewerId, targetId);
+        const result = await this.follows.listFollowing(target._id, page, limit, blockedIds);
         return this.decorateList(viewerId, result, page, limit);
     }
 
     async listIncomingRequests(userId: string, page: number, limit: number): Promise<FollowListResult> {
-        const result = await this.follows.listIncomingRequests(userId, page, limit);
+        const result = await this.follows.listIncomingRequests(userId, page, limit, await this.access.blockedIdsFor(userId));
         return this.decorateList(userId, result, page, limit);
     }
 
     async listOutgoingRequests(userId: string, page: number, limit: number): Promise<FollowListResult> {
-        const result = await this.follows.listOutgoingRequests(userId, page, limit);
+        const result = await this.follows.listOutgoingRequests(userId, page, limit, await this.access.blockedIdsFor(userId));
         return this.decorateList(userId, result, page, limit);
     }
 }

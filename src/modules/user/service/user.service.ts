@@ -23,6 +23,7 @@ import type { IUser, IUserSettings, PublicUser, UserJSON } from "../interface/us
 import type { UserMapper } from "../mapper/user.mapper.js";
 import type { FollowRepository } from "../repository/follow.repository.js";
 import type { UserRepository } from "../repository/user.repository.js";
+import type { AccessService } from "./access.service.js";
 import { toRelationship, type FollowService, type UserWithRelationship } from "./follow.service.js";
 
 export interface ProfileView extends UserWithRelationship {
@@ -48,6 +49,7 @@ export class UserService {
         @inject(TOKENS.services.Session) private readonly sessions: SessionService,
         @inject(TOKENS.services.Follow) private readonly followService: FollowService,
         @inject(TOKENS.services.Friend) private readonly friendService: FriendService,
+        @inject(TOKENS.services.Access) private readonly access: AccessService,
         @inject(TOKENS.utils.Email) private readonly email: EmailService,
         @inject(TOKENS.utils.UserMapper) private readonly mapper: UserMapper
     ) {}
@@ -96,14 +98,19 @@ export class UserService {
         };
     }
 
+    private async visibleProfile(viewerId: string | undefined, user: HydratedDocument<IUser>): Promise<ProfileView> {
+        if (viewerId && viewerId !== String(user._id)) await this.access.assertNotBlocked(viewerId, user._id);
+        return this.buildProfile(viewerId, user);
+    }
+
     async getProfileById(viewerId: string | undefined, userId: string): Promise<ProfileView> {
-        return this.buildProfile(viewerId, await this.followService.getVisibleUser(userId));
+        return this.visibleProfile(viewerId, await this.followService.getVisibleUser(userId));
     }
 
     async getProfileByUserName(viewerId: string | undefined, userName: string): Promise<ProfileView> {
         const user = await this.users.findActiveByUserName(userName);
         if (!user) throw userNotFound();
-        return this.buildProfile(viewerId, user);
+        return this.visibleProfile(viewerId, user);
     }
 
     async updateProfile(userId: string, data: UpdateProfileDto): Promise<UserJSON> {
@@ -207,9 +214,12 @@ export class UserService {
         page: number,
         limit: number
     ): Promise<{ users: UserWithRelationship[]; pagination: Pagination }> {
+        const excludeIds: (Types.ObjectId | string)[] = viewerId
+            ? [viewerId, ...(await this.access.blockedIdsFor(viewerId))]
+            : [];
         const { users, total } = await this.users.search({
             regex: `^${escapeRegex(query.toLowerCase())}`,
-            excludeIds: viewerId ? [viewerId] : [],
+            excludeIds,
             page,
             limit,
         });
@@ -222,8 +232,11 @@ export class UserService {
 
     async suggestions(userId: string, limit: number): Promise<Suggestion[]> {
         const user = await this.getActiveUser(userId);
-        const connected = await this.follows.findConnectedIds(user._id);
-        const exclude: Types.ObjectId[] = [user._id, ...connected];
+        const [connected, blockedIds] = await Promise.all([
+            this.follows.findConnectedIds(user._id),
+            this.access.blockedIdsFor(user._id),
+        ]);
+        const exclude: Types.ObjectId[] = [user._id, ...connected, ...blockedIds];
 
         const ranked = await this.follows.findFriendsOfFriends(user._id, exclude, limit);
         const rankedUsers = await this.mapper.toPublicUsers(

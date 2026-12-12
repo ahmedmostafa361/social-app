@@ -1,8 +1,11 @@
 import type { Types } from "mongoose";
 import { inject, injectable } from "tsyringe";
 import { TOKENS } from "../../../lib/di/tokens.js";
+import type { AppError } from "../../../lib/errors/app.error.js";
+import { youBlockedUser } from "../../block/errors.js";
 import type { BlockRepository } from "../../block/repository/block.repository.js";
 import type { FriendListRepository } from "../../friend/repository/friend-list.repository.js";
+import { userNotFound } from "../errors.js";
 import type { FollowRepository } from "../repository/follow.repository.js";
 
 type Id = Types.ObjectId | string;
@@ -25,6 +28,17 @@ export class AccessService {
         const { blockedByFirst, blockedBySecond } = await this.blocks.findBetween(me, other);
         if (blockedBySecond) return "blocked_by_them";
         return blockedByFirst ? "blocked_by_me" : "none";
+    }
+
+    blockError(direction: BlockDirection): AppError | null {
+        if (direction === "blocked_by_them") return userNotFound();
+        if (direction === "blocked_by_me") return youBlockedUser();
+        return null;
+    }
+
+    async assertNotBlocked(me: Id, other: Id): Promise<void> {
+        const error = this.blockError(await this.blockDirection(me, other));
+        if (error) throw error;
     }
 
     async blockedIdsFor(userId: Id): Promise<Types.ObjectId[]> {
